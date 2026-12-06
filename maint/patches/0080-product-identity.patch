@@ -12,12 +12,12 @@ Gork-Risk: medium
  crates/codegen/xai-grok-pager-bin/src/main.rs |  22 +-
  .../xai-grok-pager/src/app/app_view.rs        |  11 +
  crates/codegen/xai-grok-pager/src/app/cli.rs  |  12 +-
- .../xai-grok-pager/src/app/dispatch/status.rs |   5 +
+ .../xai-grok-pager/src/app/dispatch/status.rs |   9 +-
  .../src/app/dispatch/tests/status.rs          | 791 +++++++-----------
  .../xai-grok-pager/src/completions_cmd.rs     |  31 +-
  crates/codegen/xai-grok-pager/src/lib.rs      |   2 +-
  .../src/views/settings_modal/tests.rs         |   2 +
- 10 files changed, 369 insertions(+), 532 deletions(-)
+ 10 files changed, 372 insertions(+), 533 deletions(-)
 
 diff --git a/crates/codegen/xai-grok-login/src/manager/enrichment.rs b/crates/codegen/xai-grok-login/src/manager/enrichment.rs
 index b3a72db399470a634165aa38cb565b88f0ee20ed..a4c3bb0b12982239dbfc328d628dc14fa3b4f39c 100644
@@ -229,7 +229,7 @@ index 87f63aef9443ec272ef9a37dfd774b6114d08d8f..b33783e25c5312c0c31ac850c6451cf5
          Self::parse_from(std::iter::once(bin_name).chain(std::env::args().skip(1)))
      }
 diff --git a/crates/codegen/xai-grok-pager/src/app/dispatch/status.rs b/crates/codegen/xai-grok-pager/src/app/dispatch/status.rs
-index 70e2d5fed418e09f19b35f46d79d8e2e7d2324c9..e7e1aa45661e7f1247040249175b6183364a8b60 100644
+index 70e2d5fed418e09f19b35f46d79d8e2e7d2324c9..52477401700df4c41ff720d116ef01cfd18c75ca 100644
 --- a/crates/codegen/xai-grok-pager/src/app/dispatch/status.rs
 +++ b/crates/codegen/xai-grok-pager/src/app/dispatch/status.rs
 @@ -236,6 +236,11 @@ pub(super) fn set_coding_data_sharing(
@@ -244,6 +244,17 @@ index 70e2d5fed418e09f19b35f46d79d8e2e7d2324c9..e7e1aa45661e7f1247040249175b6183
      match app.coding_data_sharing_lock() {
          Some(CodingDataSharingLock::Zdr) => {
              app.show_toast("\u{2717} Cannot change: Zero Data Retention enabled");
+@@ -245,7 +250,9 @@ pub(super) fn set_coding_data_sharing(
+             app.show_toast("\u{2717} Data sharing is controlled by your team admin");
+             return vec![];
+         }
+-        None => {}
++        // PrivacyBuild is handled by Guard 0 for opt-in; opting out must remain
++        // possible so a noncompliant local value can be corrected.
++        Some(CodingDataSharingLock::PrivacyBuild) | None => {}
+     }
+     let agent_id = coding_data_sharing_agent_id(app);
+     let prev = !app.coding_data_retention_opt_out;
 diff --git a/crates/codegen/xai-grok-pager/src/app/dispatch/tests/status.rs b/crates/codegen/xai-grok-pager/src/app/dispatch/tests/status.rs
 index e5a1b78b533275aea3da918c0365d278f0509429..550cca7f8ac127390a44973906946b1e19f4693f 100644
 --- a/crates/codegen/xai-grok-pager/src/app/dispatch/tests/status.rs
