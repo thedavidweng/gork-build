@@ -13,7 +13,7 @@ Gork-Risk: critical
 
 diff --git a/crates/codegen/xai-grok-shell/tests/privacy_resolvers.rs b/crates/codegen/xai-grok-shell/tests/privacy_resolvers.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..7ddb0861c61fcc61c24b148159a9471553d8d42e
+index 0000000000000000000000000000000000000000..8e578a3551afda3ea1ff8c024b851ef2ae16010d
 --- /dev/null
 +++ b/crates/codegen/xai-grok-shell/tests/privacy_resolvers.rs
 @@ -0,0 +1,109 @@
@@ -127,12 +127,12 @@ index 0000000000000000000000000000000000000000..7ddb0861c61fcc61c24b148159a94715
 +    }
 +}
 
-base-commit: 4247f661689354b831191f11eeeac8424993fe3d
-prerequisite-patch-id: be79529fe47a8dbb5f7f7174e04a23cfeddc63f7
-prerequisite-patch-id: 1dfbf374d3a68129d96bb06c1026e41ab50363c4
-prerequisite-patch-id: d36844c4188ff12d6b8c1bb65cc44ab9c2a05f30
+base-commit: 2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8
+prerequisite-patch-id: aa4d720df5c2bbe1654d26b3f3cb368a27da0713
+prerequisite-patch-id: dfedd1729232ff319279d5b940b28110240958d2
+prerequisite-patch-id: 9522c078c94772e70eaf8f727f9c0c25e4474983
 prerequisite-patch-id: 8dec628511f56817ca256664dc0e4d43271c68fd
-prerequisite-patch-id: 68d52b2e9a6d5e48cea276eef3c218f72e9f6e9e
+prerequisite-patch-id: e5daa65d5fb1e41f25f4c867b1feb94ac259c746
 -- 
-2.43.0
+2.56.1
 

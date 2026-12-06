@@ -14,12 +14,12 @@ Gork-Risk: critical
  2 files changed, 63 insertions(+), 2 deletions(-)
 
 diff --git a/crates/codegen/xai-grok-version/Cargo.toml b/crates/codegen/xai-grok-version/Cargo.toml
-index 20c503b0633b98a9e9fe16ef199993e1f4d6132c..79f0866d5552c71ea484ff00dbdb1aaa81269dc7 100644
+index f0193e301517e07850f8fcad33ce7f415079752d..899847f4750c3fef0baadb2e651b257181799fa9 100644
 --- a/crates/codegen/xai-grok-version/Cargo.toml
 +++ b/crates/codegen/xai-grok-version/Cargo.toml
 @@ -3,7 +3,13 @@ license = "Apache-2.0"
  name = "xai-grok-version"
- version = "1.0.38"
+ version = "1.0.45"
  edition.workspace = true
 -description = "Lockstepped grok CLI version."
 +description = "Lockstepped Gork Build CLI version and privacy-build constants."
@@ -112,7 +112,7 @@ index d78baa06c11a48083c390aa578f7094d3da0d2a3..2e9034693cf87212db8f13f316b72f73
      #[test]
      fn test_display_version_formatting_matrix() {
 
-base-commit: 4247f661689354b831191f11eeeac8424993fe3d
+base-commit: 2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8
 -- 
-2.43.0
+2.56.1
 

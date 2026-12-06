@@ -9,16 +9,16 @@ Gork-Invariant: research-upload-unreachable
 Gork-Risk: critical
 ---
  crates/codegen/xai-grok-shell/Cargo.toml      |   2 +-
- .../xai-grok-shell/src/agent/config.rs        |  31 ++-
+ .../xai-grok-shell/src/agent/config.rs        |  33 ++-
  .../xai-grok-shell/src/agent/config_tests.rs  | 201 ++++++++++++++++--
  crates/codegen/xai-grok-telemetry/Cargo.toml  |   2 +-
- 4 files changed, 219 insertions(+), 17 deletions(-)
+ 4 files changed, 219 insertions(+), 19 deletions(-)
 
 diff --git a/crates/codegen/xai-grok-shell/Cargo.toml b/crates/codegen/xai-grok-shell/Cargo.toml
-index 2a1a368d7ed1e7b99b59daeecc5b8875ba94d36a..27d08361ecca0bedb2163b65e0509432166dcff0 100644
+index 5b50e577f19b166332e1f00d3f48ac9d5446e854..c7680de8a0f90c5025a5287f11d24797d1713fea 100644
 --- a/crates/codegen/xai-grok-shell/Cargo.toml
 +++ b/crates/codegen/xai-grok-shell/Cargo.toml
-@@ -36,7 +36,7 @@ agent-client-protocol = { workspace = true }
+@@ -37,7 +37,7 @@ agent-client-protocol = { workspace = true }
  anyhow = { workspace = true }
  xai-grok-announcements = { workspace = true }
  xai-prompt-queue = { workspace = true }
@@ -28,10 +28,10 @@ index 2a1a368d7ed1e7b99b59daeecc5b8875ba94d36a..27d08361ecca0bedb2163b65e0509432
  async-openai = { workspace = true }
  async-trait = { workspace = true }
 diff --git a/crates/codegen/xai-grok-shell/src/agent/config.rs b/crates/codegen/xai-grok-shell/src/agent/config.rs
-index b3b099258b66375c6f5668569dde743ad871e6b7..00a597f821a061ec1ab0901e8e5790098035b96b 100644
+index a430462ad3b8e0611368ad2051f093827d7babee..36560081adbc7a3061818cebb8fabba915354dfd 100644
 --- a/crates/codegen/xai-grok-shell/src/agent/config.rs
 +++ b/crates/codegen/xai-grok-shell/src/agent/config.rs
-@@ -1563,6 +1563,8 @@ pub struct SessionConfig {
+@@ -1093,6 +1093,8 @@ pub struct SessionConfig {
  #[derive(Debug, Clone, Serialize, Deserialize)]
  #[serde(default)]
  pub struct RepoChangesDedupConfig {
@@ -40,7 +40,7 @@ index b3b099258b66375c6f5668569dde743ad871e6b7..00a597f821a061ec1ab0901e8e579009
      pub enabled: bool,
      /// Include inline content even when references exist.
      pub include_inline_fallback: bool,
-@@ -1578,7 +1580,8 @@ impl RepoChangesDedupConfig {}
+@@ -1108,7 +1110,8 @@ impl RepoChangesDedupConfig {}
  impl Default for RepoChangesDedupConfig {
      fn default() -> Self {
          Self {
@@ -50,36 +50,41 @@ index b3b099258b66375c6f5668569dde743ad871e6b7..00a597f821a061ec1ab0901e8e579009
              include_inline_fallback: false,
              max_inline_bytes: 0,
              dedup_untracked: true,
-@@ -2345,7 +2348,13 @@ impl Config {
+@@ -1852,8 +1855,13 @@ impl Config {
      pub(crate) fn is_two_pass_compaction_enabled(&self) -> bool {
          self.is_feature_enabled(Feature::TwoPassCompaction)
      }
 -    pub(crate) fn resolve_telemetry_mode(&self) -> Resolved<TelemetryMode> {
+-        if !Distribution::current().allows(Capability::Telemetry) {
 +    /// Resolve effective product telemetry mode (Gork Build: always Disabled).
 +    pub fn resolve_telemetry_mode(&self) -> Resolved<TelemetryMode> {
 +        // Gork Build: product telemetry is permanently off (remote/env cannot
 +        // re-enable Mixpanel / events / research metrics).
-+        if xai_grok_version::research_data_collection_forbidden() {
-+            return Resolved::new(TelemetryMode::Disabled, ConfigSource::Default);
-+        }
-         if let Some(mode) = self.requirements.telemetry.pinned() {
-             return Resolved::new(mode, ConfigSource::Requirement);
++        if xai_grok_version::research_data_collection_forbidden()
++            || !Distribution::current().allows(Capability::Telemetry)
++        {
+             return Resolved::new(TelemetryMode::Disabled, ConfigSource::Default);
          }
-@@ -2370,7 +2379,12 @@ impl Config {
+         if let Some(mode) = self.requirements.telemetry.pinned() {
+@@ -1880,11 +1888,15 @@ impl Config {
          }
          Resolved::new(TelemetryMode::Disabled, ConfigSource::Default)
      }
 -    pub(crate) fn resolve_trace_upload(&self) -> Resolved<bool> {
 +    /// Resolve whether session/repo research trace upload is enabled (Gork Build: always false).
 +    pub fn resolve_trace_upload(&self) -> Resolved<bool> {
+         self.resolve_trace_upload_as(Distribution::current())
+     }
+     fn resolve_trace_upload_as(&self, distribution: Distribution) -> Resolved<bool> {
+-        if !distribution.allows(Capability::Telemetry) {
 +        // Gork Build: never upload session/repo traces to GCS (or anywhere).
-+        if xai_grok_version::research_data_collection_forbidden() {
-+            return Resolved::new(false, ConfigSource::Default);
-+        }
++        if xai_grok_version::research_data_collection_forbidden()
++            || !distribution.allows(Capability::Telemetry)
++        {
+             return Resolved::new(false, ConfigSource::Default);
+         }
          let mode = self.resolve_telemetry_mode();
-         let ff = if mode.value.is_disabled() {
-             None
-@@ -2441,6 +2455,17 @@ impl Config {
+@@ -1957,6 +1969,17 @@ impl Config {
              "has_remote_settings": self.remote_settings.is_some(),
          })
      }
@@ -98,10 +103,10 @@ index b3b099258b66375c6f5668569dde743ad871e6b7..00a597f821a061ec1ab0901e8e579009
      /// Merged PER-FIELD across the `[doom_loop_recovery]` TOML table and the remote settings `doom_loop_recovery` object. A partial remote object only overrides the fields it sets.
      /// Gate precedence: env `GROK_DOOM_LOOP_RECOVERY` > TOML `enabled` > remote `enabled` > default ON. Each layer's `false` is an independent kill switch, and `None` IS the off state, so disabled has exactly one spelling. Tunables have no env layer (TOML > remote > default) and are clamped to their documented ranges.
 diff --git a/crates/codegen/xai-grok-shell/src/agent/config_tests.rs b/crates/codegen/xai-grok-shell/src/agent/config_tests.rs
-index 6c1e17a66e20686d9a4e64ee0d4066f136666b57..7c39a085d7293b67ae49df6249c0ad9c4f36f1a4 100644
+index b7c0d2d4c663469c95f2b95bab9c13f4c116ecca..840bf17292ac98c4c956da709c86d525d47223ad 100644
 --- a/crates/codegen/xai-grok-shell/src/agent/config_tests.rs
 +++ b/crates/codegen/xai-grok-shell/src/agent/config_tests.rs
-@@ -3667,6 +3667,24 @@ fn model_mtls_cert_dir_flows_from_config_toml_to_sampler() {
+@@ -3906,6 +3906,24 @@ fn model_mtls_cert_dir_flows_from_config_toml_to_sampler() {
      assert_eq!(sampling.base_url, "https://inference.example.com/v1");
  }
  #[test]
@@ -126,7 +131,7 @@ index 6c1e17a66e20686d9a4e64ee0d4066f136666b57..7c39a085d7293b67ae49df6249c0ad9c
  fn model_mtls_configuration_requires_one_explicit_https_destination() {
      for (config, expected_error) in [
          (
-@@ -4222,6 +4240,58 @@ fn resolve_doom_loop_recovery_clamps_tunables() {
+@@ -4556,6 +4574,58 @@ fn resolve_doom_loop_recovery_clamps_tunables() {
  }
  #[test]
  #[serial]
@@ -185,7 +190,7 @@ index 6c1e17a66e20686d9a4e64ee0d4066f136666b57..7c39a085d7293b67ae49df6249c0ad9c
  fn resolve_trace_upload_disabled_when_telemetry_off_despite_remote_flag() {
      unsafe { std::env::remove_var("GROK_TELEMETRY_ENABLED") };
      unsafe { std::env::remove_var("GROK_TELEMETRY_TRACE_UPLOAD") };
-@@ -4238,6 +4308,19 @@ fn resolve_trace_upload_disabled_when_telemetry_off_despite_remote_flag() {
+@@ -4572,6 +4642,19 @@ fn resolve_trace_upload_disabled_when_telemetry_off_despite_remote_flag() {
  #[test]
  #[serial]
  fn resolve_trace_upload_explicit_config_wins_over_telemetry_off() {
@@ -205,7 +210,7 @@ index 6c1e17a66e20686d9a4e64ee0d4066f136666b57..7c39a085d7293b67ae49df6249c0ad9c
      unsafe { std::env::remove_var("GROK_TELEMETRY_ENABLED") };
      unsafe { std::env::remove_var("GROK_TELEMETRY_TRACE_UPLOAD") };
      let mut cfg = Config::default();
-@@ -4289,22 +4372,47 @@ fn trace_upload_decision_debug_reports_winning_source() {
+@@ -4647,22 +4730,47 @@ fn trace_upload_decision_debug_reports_winning_source() {
      );
      cfg.telemetry.trace_upload = Some(true);
      let d = cfg.trace_upload_decision_debug();
@@ -265,7 +270,7 @@ index 6c1e17a66e20686d9a4e64ee0d4066f136666b57..7c39a085d7293b67ae49df6249c0ad9c
      unsafe { std::env::remove_var("GROK_TELEMETRY_ENABLED") };
      unsafe { std::env::remove_var("DISABLE_TELEMETRY") };
      unsafe { std::env::remove_var("GROK_TELEMETRY_TRACE_UPLOAD") };
-@@ -4318,6 +4426,75 @@ fn resolve_trace_upload_honors_config_when_telemetry_on() {
+@@ -4676,6 +4784,75 @@ fn resolve_trace_upload_honors_config_when_telemetry_on() {
      let r = cfg.resolve_trace_upload();
      assert!(r.value, "defaults on when telemetry fully enabled");
  }
@@ -355,9 +360,9 @@ index e0f6fd04a2eb37618bc389cc0fc2df00f518fa4f..a3bbec8bae3b37cb4ac8b415331ceb01
  uuid = { workspace = true, features = ["v5", "v7"] }
  obfstr = { workspace = true, optional = true }
 
-base-commit: 4247f661689354b831191f11eeeac8424993fe3d
-prerequisite-patch-id: be79529fe47a8dbb5f7f7174e04a23cfeddc63f7
-prerequisite-patch-id: 1dfbf374d3a68129d96bb06c1026e41ab50363c4
+base-commit: 2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8
+prerequisite-patch-id: aa4d720df5c2bbe1654d26b3f3cb368a27da0713
+prerequisite-patch-id: dfedd1729232ff319279d5b940b28110240958d2
 -- 
-2.43.0
+2.56.1
 

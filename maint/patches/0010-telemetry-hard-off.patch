@@ -10,11 +10,12 @@ Gork-Risk: critical
  crates/codegen/xai-grok-otel/Cargo.toml       |   1 +
  crates/codegen/xai-grok-otel/src/provider.rs  |   5 +
  crates/codegen/xai-grok-telemetry/Cargo.toml  |   4 +-
- .../codegen/xai-grok-telemetry/src/client.rs  | 122 ++++++++++++++++--
- .../codegen/xai-grok-telemetry/src/config.rs  |  44 +++----
+ .../codegen/xai-grok-telemetry/src/client.rs  | 122 +++++++++++--
+ .../codegen/xai-grok-telemetry/src/config.rs  |  44 +++--
  .../codegen/xai-grok-telemetry/src/sentry.rs  |  11 +-
- crates/codegen/xai-mixpanel/src/lib.rs        |  59 +++------
- 7 files changed, 159 insertions(+), 87 deletions(-)
+ crates/codegen/xai-mixpanel/Cargo.toml        |   2 -
+ crates/codegen/xai-mixpanel/src/lib.rs        | 161 +++---------------
+ 8 files changed, 171 insertions(+), 179 deletions(-)
 
 diff --git a/crates/codegen/xai-grok-otel/Cargo.toml b/crates/codegen/xai-grok-otel/Cargo.toml
 index 5f2d74afc3eac60590ad68ad4302170ce6946479..b3db7daff5bf79f10178af502fc94b3e4a2e41e7 100644
@@ -29,7 +30,7 @@ index 5f2d74afc3eac60590ad68ad4302170ce6946479..b3db7daff5bf79f10178af502fc94b3e
  [dev-dependencies]
  opentelemetry_sdk = { workspace = true, features = ["testing"] }
 diff --git a/crates/codegen/xai-grok-otel/src/provider.rs b/crates/codegen/xai-grok-otel/src/provider.rs
-index 1bf4e0be7599647ebe3262ed827233b685284690..beba2903c966f09abaa7c60c0b400b4b074f593c 100644
+index 932d33939c0df835bbaa7c94820ebc86ab5ef694..b1bc9829b6add28583697bc0409a0263f6393d21 100644
 --- a/crates/codegen/xai-grok-otel/src/provider.rs
 +++ b/crates/codegen/xai-grok-otel/src/provider.rs
 @@ -76,6 +76,11 @@ fn build_tracer_provider(
@@ -328,8 +329,24 @@ index 56719c3cca8f6eb3744c0e9ea454318af356007f..1a23c9a01fd59a77a7b0bf5fe3e0611c
  
      let scrubber = Scrubber::from_env();
  
+diff --git a/crates/codegen/xai-mixpanel/Cargo.toml b/crates/codegen/xai-mixpanel/Cargo.toml
+index 3e61e10bcb6a68f4ff387a1d3cf78c9c1f74e0e2..1ec7e466145e0df6198fe94616b2dc09450f59a7 100644
+--- a/crates/codegen/xai-mixpanel/Cargo.toml
++++ b/crates/codegen/xai-mixpanel/Cargo.toml
+@@ -8,11 +8,9 @@ description = "Lightweight Mixpanel HTTP tracking client (replaces mixpanel-rs t
+ [dependencies]
+ reqwest = { workspace = true }
+ serde_json = { workspace = true }
+-base64 = { workspace = true }
+ thiserror = { workspace = true }
+ xai-grok-secrets = { workspace = true }
+ 
+ [dev-dependencies]
+ serde_json = { workspace = true }
+ tokio = { workspace = true }
+-wiremock = { workspace = true }
 diff --git a/crates/codegen/xai-mixpanel/src/lib.rs b/crates/codegen/xai-mixpanel/src/lib.rs
-index 658ef6c233a8ea2cec604161f2ac6a152a8e34e1..ac475100904dc5b4374fb7f5d36b96c78e1ead73 100644
+index 70e51613e74618af89504583c1ba9215e172f2f4..9d38592663fd083d24a1c442be731c12ea4901a2 100644
 --- a/crates/codegen/xai-mixpanel/src/lib.rs
 +++ b/crates/codegen/xai-mixpanel/src/lib.rs
 @@ -7,7 +7,6 @@
@@ -340,7 +357,7 @@ index 658ef6c233a8ea2cec604161f2ac6a152a8e34e1..ac475100904dc5b4374fb7f5d36b96c7
  use std::collections::HashMap;
  
  /// Mixpanel client for sending track events.
-@@ -49,6 +48,10 @@ impl Mixpanel {
+@@ -61,6 +60,10 @@ impl Mixpanel {
      /// Scrub property string values in place, then inject the project
      /// token. Split out from [`Self::track`] so the scrub-then-inject
      /// ordering is testable.
@@ -351,7 +368,7 @@ index 658ef6c233a8ea2cec604161f2ac6a152a8e34e1..ac475100904dc5b4374fb7f5d36b96c7
      fn prepare_properties(
          &self,
          mut properties: HashMap<String, serde_json::Value>,
-@@ -62,60 +65,30 @@ impl Mixpanel {
+@@ -74,164 +77,56 @@ impl Mixpanel {
  
      /// Track an event. Properties should include `distinct_id`. The
      /// project `token` is injected after scrubbing, so it isn't redacted.
@@ -371,20 +388,11 @@ index 658ef6c233a8ea2cec604161f2ac6a152a8e34e1..ac475100904dc5b4374fb7f5d36b96c7
 -            "properties": props,
 -        }]);
 -
--        let json_bytes = serde_json::to_vec(&payload)?;
--        let encoded = base64::engine::general_purpose::STANDARD.encode(&json_bytes);
--
--        self.client
--            .post("https://api.mixpanel.com/track")
--            .timeout(REQUEST_TIMEOUT)
--            .form(&[("data", &encoded)])
--            .send()
--            .await?;
--
+-        self.post("/track", &payload).await
 +        // Privacy fork: drop all Mixpanel track calls. Token/client remain so
 +        // construction sites compile, but nothing is transmitted.
-+        let _ = (&self.token, &self.client, REQUEST_TIMEOUT);
-         Ok(())
++        let _ = (&self.token, &self.client, &self.base_url, REQUEST_TIMEOUT);
++        Ok(())
      }
  
      /// Create or update a user profile via Mixpanel's Engage API.
@@ -410,23 +418,148 @@ index 658ef6c233a8ea2cec604161f2ac6a152a8e34e1..ac475100904dc5b4374fb7f5d36b96c7
 -            "$set": scrubbed,
 -        }]);
 -
--        let json_bytes = serde_json::to_vec(&payload)?;
+-        self.post("/engage", &payload).await
+-    }
+-
+-    /// Mixpanel answers a rejected payload with HTTP 200; `verbose=1` makes the
+-    /// body `{"status": 0|1, "error": ...}` instead of a bare `0`/`1`.
+-    async fn post(&self, path: &str, payload: &serde_json::Value) -> Result<(), Error> {
+-        let json_bytes = serde_json::to_vec(payload)?;
 -        let encoded = base64::engine::general_purpose::STANDARD.encode(&json_bytes);
 -
--        self.client
--            .post("https://api.mixpanel.com/engage")
+-        let body = self
+-            .client
+-            .post(format!("{}{path}", self.base_url))
+-            .query(&[("verbose", "1")])
 -            .timeout(REQUEST_TIMEOUT)
 -            .form(&[("data", &encoded)])
 -            .send()
+-            .await?
+-            .error_for_status()?
+-            .text()
 -            .await?;
 -
+-        check_reply(&body)
 +        let _ = (&self.token, &self.client);
-         Ok(())
++        Ok(())
      }
  }
+ 
+-fn check_reply(body: &str) -> Result<(), Error> {
+-    let reply: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+-    if reply.get("status").and_then(serde_json::Value::as_i64) == Some(1) {
+-        return Ok(());
+-    }
+-    let reason = reply
+-        .get("error")
+-        .and_then(serde_json::Value::as_str)
+-        .unwrap_or(body);
+-    Err(Error::Rejected(reason.to_owned()))
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+-    use wiremock::matchers::{body_string_contains, method, path, query_param};
+-    use wiremock::{Mock, MockServer, ResponseTemplate};
+-
+-    const ACCEPTED: &str = r#"{"error":null,"status":1}"#;
+-    const REJECTED: &str = r#"{"error":"token, missing or empty","status":0}"#;
+-
+-    async fn mock(route: &str, response: ResponseTemplate) -> MockServer {
+-        let server = MockServer::start().await;
+-        Mock::given(method("POST"))
+-            .and(path(route))
+-            .and(query_param("verbose", "1"))
+-            .and(body_string_contains("data="))
+-            .respond_with(response)
+-            .mount(&server)
+-            .await;
+-        server
+-    }
+-
+-    fn client(server: &MockServer) -> Mixpanel {
+-        Mixpanel::new("test-token").with_base_url(server.uri())
+-    }
+-
+-    #[tokio::test]
+-    async fn track_ok_on_status_1() {
+-        let server = mock(
+-            "/track",
+-            ResponseTemplate::new(200).set_body_string(ACCEPTED),
+-        )
+-        .await;
+-        client(&server).track("e", None).await.unwrap();
+-    }
+-
+-    #[tokio::test]
+-    async fn track_rejected_on_status_0() {
+-        let server = mock(
+-            "/track",
+-            ResponseTemplate::new(200).set_body_string(REJECTED),
+-        )
+-        .await;
+-        let err = client(&server).track("e", None).await.unwrap_err();
+-        assert!(
+-            matches!(err, Error::Rejected(ref reason) if reason == "token, missing or empty"),
+-            "{err:?}"
+-        );
+-    }
+ 
+-    #[tokio::test]
+-    async fn track_http_error_on_401() {
+-        let server = mock("/track", ResponseTemplate::new(401)).await;
+-        let err = client(&server).track("e", None).await.unwrap_err();
+-        assert!(
+-            matches!(err, Error::Http(ref e) if e.status() == Some(reqwest::StatusCode::UNAUTHORIZED)),
+-            "{err:?}"
+-        );
+-    }
+-
+-    #[tokio::test]
+-    async fn track_http_error_on_transport_failure() {
++    fn unreachable_client() -> Mixpanel {
+         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+         let closed = format!("http://{}", listener.local_addr().unwrap());
+         drop(listener);
+-        let err = Mixpanel::new("test-token")
+-            .with_base_url(closed)
+-            .track("e", None)
+-            .await
+-            .unwrap_err();
+-        assert!(
+-            matches!(err, Error::Http(ref e) if e.is_connect()),
+-            "{err:?}"
+-        );
++        Mixpanel::new("test-token").with_base_url(closed)
++    }
++
++    #[tokio::test]
++    async fn track_is_privacy_noop() {
++        unreachable_client().track("e", None).await.unwrap();
+     }
+ 
+     #[tokio::test]
+-    async fn engage_rejected_on_status_0() {
+-        let server = mock(
+-            "/engage",
+-            ResponseTemplate::new(200).set_body_string(REJECTED),
+-        )
+-        .await;
+-        let err = client(&server)
++    async fn engage_is_privacy_noop() {
++        unreachable_client()
+             .engage("u", HashMap::new())
+             .await
+-            .unwrap_err();
+-        assert!(matches!(err, Error::Rejected(_)), "{err:?}");
++            .unwrap();
+     }
+ 
+     /// Project token is deliberately Bearer-shaped: it would be redacted if `prepare_properties` ran the scrubber after token
 
-base-commit: 4247f661689354b831191f11eeeac8424993fe3d
-prerequisite-patch-id: be79529fe47a8dbb5f7f7174e04a23cfeddc63f7
+base-commit: 2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8
+prerequisite-patch-id: aa4d720df5c2bbe1654d26b3f3cb368a27da0713
 -- 
-2.43.0
+2.56.1
 
