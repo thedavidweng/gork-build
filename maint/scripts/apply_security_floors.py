@@ -41,13 +41,16 @@ def main() -> int:
         print("security-floors: empty floor list — nothing to do")
         return 0
 
-    lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
-    locked: dict[str, list[str]] = {}
-    for pkg in lock.get("package") or []:
-        locked.setdefault(pkg["name"], []).append(pkg["version"])
+    def read_locked() -> dict[str, list[str]]:
+        lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
+        locked: dict[str, list[str]] = {}
+        for pkg in lock.get("package") or []:
+            locked.setdefault(pkg["name"], []).append(pkg["version"])
+        return locked
 
     rc = 0
     for floor in floors:
+        locked = read_locked()
         name = floor["package"]
         precise = floor["precise"]
         advisory = floor.get("advisory", "")

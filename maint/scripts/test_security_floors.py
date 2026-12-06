@@ -52,5 +52,36 @@ class SecurityFloorTest(unittest.TestCase):
         self.assertEqual(self.run_floor(["0.10.0", "0.10.1"], "0.10"), (1, []))
 
 
+    def test_rereads_lock_after_each_update(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "maint").mkdir()
+            (root / "maint/security-floors.toml").write_text(
+                '[[floor]]\npackage = "quinn-proto"\nprecise = "0.11.18"\n'
+                '[[floor]]\npackage = "quinn-proto"\nprecise = "0.11.19"\n'
+            )
+            lock = root / "Cargo.lock"
+            lock.write_text('[[package]]\nname = "quinn-proto"\nversion = "0.11.15"\n')
+
+            def cargo_update(cmd, cwd):
+                precise = cmd[-1]
+                lock.write_text(
+                    '[[package]]\nname = "quinn-proto"\n'
+                    f'version = "{precise}"\n'
+                )
+                return type("Result", (), {"returncode": 0})()
+
+            with patch.dict(os.environ, {"GORK_CONTROL_ROOT": directory,
+                                         "GORK_WORK_SRC": directory}), \
+                    patch.object(floors.subprocess, "run", side_effect=cargo_update) as cargo, \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(floors.main(), 0)
+            self.assertEqual(
+                [call.args[0][-1] for call in cargo.call_args_list],
+                ["0.11.18", "0.11.19"],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,8 +8,8 @@ Gork-Patch-Id: vendor-updater-hard-off
 Gork-Invariant: vendor-install-unreachable
 Gork-Risk: critical
 ---
- crates/codegen/xai-grok-update/Cargo.toml     |   9 +-
- .../xai-grok-update/src/auto_update.rs        | 137 +++++++++----
+ crates/codegen/xai-grok-update/Cargo.toml     |   6 +-
+ .../xai-grok-update/src/auto_update.rs        | 138 +++++++++----
  .../xai-grok-update/src/auto_update_tests.rs  | 193 +++++++++++++-----
  crates/codegen/xai-grok-update/src/version.rs |   4 +-
  .../xai-grok-update/tests/common/mod.rs       |   3 +
@@ -20,28 +20,14 @@ Gork-Risk: critical
  .../tests/test_install_internal.rs            |   2 +-
  .../xai-grok-update/tests/test_install_sh.rs  |   2 +-
  .../xai-grok-update/tests/test_subprocess.rs  |   2 +-
- 12 files changed, 259 insertions(+), 101 deletions(-)
+ 12 files changed, 256 insertions(+), 102 deletions(-)
 
 diff --git a/crates/codegen/xai-grok-update/Cargo.toml b/crates/codegen/xai-grok-update/Cargo.toml
-index 7302480d2f8569355676fe56541698722997df8d..1460ee4660bba4c14ef57c027f20ae971112af4f 100644
+index 2b93b6e12749c6e8b7ed91409a56e9f2e849fa1c..1b6e95edb0ee8006b2a870a75e1daee35cd81f67 100644
 --- a/crates/codegen/xai-grok-update/Cargo.toml
 +++ b/crates/codegen/xai-grok-update/Cargo.toml
-@@ -4,6 +4,13 @@ name = "xai-grok-update"
- version = "0.1.220-alpha.4"
- edition.workspace = true
- 
-+[features]
-+default = []
-+# Enables the `GORK_TEST_ALLOW_UPDATE=1` escape hatch for local mock installer
-+# integration tests only. Never enabled by product binaries / `cargo run` /
-+# default `cargo build`. Privacy hard-off cannot be disabled without this feature.
-+updater-integration-tests = []
-+
- [dependencies]
- dunce = { workspace = true }
- anyhow = { workspace = true }
-@@ -24,7 +31,7 @@ xai-grok-login = { workspace = true }
- xai-grok-shell = { workspace = true }
+@@ -25,7 +25,7 @@ xai-grok-login = { workspace = true }
+ xai-grok-shell = { path = "../xai-grok-shell", default-features = false }
  xai-grok-telemetry = { workspace = true }
  xai-grok-tools = { workspace = true }
 -xai-grok-version = { workspace = true }
@@ -49,22 +35,27 @@ index 7302480d2f8569355676fe56541698722997df8d..1460ee4660bba4c14ef57c027f20ae97
  flate2 = { workspace = true }
  zstd = { workspace = true }
  sha2 = { workspace = true }
+@@ -40,6 +40,10 @@ libc = { workspace = true }
+ [features]
+ default = ["xai-grok-shell/default"]
+ default-bazel = []
++# Enables the `GORK_TEST_ALLOW_UPDATE=1` escape hatch for local mock installer
++# integration tests only. Never enabled by product binaries / `cargo run` /
++# default `cargo build`. Privacy hard-off cannot be disabled without this feature.
++updater-integration-tests = []
+ 
+ [dev-dependencies]
+ semver = { workspace = true }
 diff --git a/crates/codegen/xai-grok-update/src/auto_update.rs b/crates/codegen/xai-grok-update/src/auto_update.rs
-index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72f02912ac 100644
+index 0b5afc57b0a3330941c4b6a07702526257ebb273..af4801b179b90f38bd73cc244dea5b194af17088 100644
 --- a/crates/codegen/xai-grok-update/src/auto_update.rs
 +++ b/crates/codegen/xai-grok-update/src/auto_update.rs
-@@ -30,50 +30,56 @@ pub enum UpdateRunMode {
+@@ -31,47 +31,52 @@ pub enum UpdateRunMode {
  
  const PROMPT_UPDATE_NOW: &str = "Update now? [Y/n/d]";
  const MSG_AUTO_UPDATE_BACKGROUND: &str = "Auto-update running in background.";
 -const MSG_RUN_UPDATE_MANUAL: &str = "Run `grok update` to get the latest version.";
-+const MSG_RUN_UPDATE_MANUAL: &str = "Run `gork update` to get the latest version.";
- /// An empty or `"stable"` channel means stable, the installers' default (`CHANNEL="${GROK_CHANNEL:-stable}"` in install.sh).
-+#[allow(dead_code)]
- fn is_stable_channel(channel: &str) -> bool {
-     channel.is_empty() || channel == "stable"
- }
- 
+-
 -/// Manual-install one-liner for this platform's bootstrap installer. On Unix the variable must prefix `bash` (which runs
 -/// install.sh), not `curl`. In `VAR=x curl … | bash` the assignment applies to `curl` only and install.sh would fall back
 -/// to stable.
@@ -95,6 +86,8 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
 -        format!("$env:GROK_CHANNEL='{channel}'; irm https://x.ai/cli/install.ps1 | iex")
 -    } else {
 -        format!("curl -fsSL https://x.ai/cli/install.sh | GROK_CHANNEL='{channel}' bash")
++const MSG_RUN_UPDATE_MANUAL: &str = "Run `gork update` to get the latest version.";
++
 +/// Manual reinstall hint for Gork Build (never points at x.ai installers —
 +/// those would replace this fork with official Grok Build).
 +/// `channel` is accepted for API compatibility with upstream call sites but ignored.
@@ -137,14 +130,15 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
      match installer {
 -        "npm" => "Please reinstall via npm:\n  npm i -g @xai-official/grok".to_string(),
 -        "gh-release" => "Please reinstall via GitHub Releases:\n  gh release download --repo xai-org-shared/grok-build --pattern 'grok-*' --output grok && chmod +x grok".to_string(),
--        _ => format!("Please reinstall via:\n  {}", manual_install_cmd(channel)),
 +        "npm" => "Please reinstall via npm:\n  npm i -g @gork-build/gork".to_string(),
 +        "gh-release" => "Please reinstall from this fork's GitHub Releases:\n  https://github.com/thedavidweng/gork-build/releases".to_string(),
+         WINGET => format!("Update with WinGet:\n  {UPGRADE_COMMAND}"),
+-        _ => format!("Please reinstall via:\n  {}", manual_install_cmd(channel)),
 +        _ => format!("Please reinstall Gork Build from source (do not use x.ai/cli installers):\n  {}", manual_install_cmd(channel)),
      }
  }
  
-@@ -177,6 +183,16 @@ pub struct UpdateStatus {
+@@ -175,6 +180,16 @@ pub struct UpdateStatus {
  }
  
  pub fn print_update_status(status: &UpdateStatus, json: bool) -> anyhow::Result<()> {
@@ -161,7 +155,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
      if json {
          let payload = serde_json::to_string(status)?;
          println!("{payload}");
-@@ -185,7 +201,7 @@ pub fn print_update_status(status: &UpdateStatus, json: bool) -> anyhow::Result<
+@@ -183,7 +198,7 @@ pub fn print_update_status(status: &UpdateStatus, json: bool) -> anyhow::Result<
  
      if let Some(error) = status.error.as_deref() {
          println!(
@@ -170,7 +164,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
              status.current_version, status.channel
          );
          println!("Update check failed: {error}");
-@@ -197,24 +213,24 @@ pub fn print_update_status(status: &UpdateStatus, json: bool) -> anyhow::Result<
+@@ -195,11 +210,11 @@ pub fn print_update_status(status: &UpdateStatus, json: bool) -> anyhow::Result<
      if status.update_available {
          if let Some(latest_version) = status.latest_version.as_deref() {
              println!(
@@ -182,8 +176,9 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
 -            println!("A new version of Grok Build is available.");
 +            println!("A new version of Gork Build is available.");
          }
-         return Ok(());
-     }
+         if status.installer.as_deref() == Some(WINGET) {
+             let target = match status.latest_version.as_deref() {
+@@ -215,13 +230,13 @@ pub fn print_update_status(status: &UpdateStatus, json: bool) -> anyhow::Result<
  
      if let Some(latest_version) = status.latest_version.as_deref() {
          println!(
@@ -199,10 +194,10 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
      Ok(())
  }
  
-@@ -224,6 +240,18 @@ pub async fn check_update_status(update_config: &UpdateConfig) -> UpdateStatus {
-     let current_config = config::load_config().await;
-     let auto_update = current_config.cli.auto_update;
-     let channel = update_config.channel.clone();
+@@ -236,6 +251,18 @@ pub async fn check_update_status(update_config: &UpdateConfig) -> UpdateStatus {
+     } else {
+         update_config.channel.clone()
+     };
 +    // Privacy: never advertise vendor updates, but still report installer/current.
 +    if vendor_auto_update_forbidden() {
 +        return UpdateStatus {
@@ -218,7 +213,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
  
      let Some(ref inst) = installer else {
          return UpdateStatus {
-@@ -348,6 +376,9 @@ async fn fetch_update_plan(
+@@ -379,6 +406,9 @@ async fn fetch_update_plan(
  /// `None` means stay put.
  /// Gates on the installer (via `installer_allows_downgrade`) so npm is never downgraded; the decision depends on the installer, never the caller.
  pub async fn auto_update_target(update_config: &UpdateConfig) -> Option<(&'static str, String)> {
@@ -226,9 +221,9 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
 +        return None;
 +    }
      let installer = get_installer().await?;
-     let current = get_installed_grok_version();
-     let policy = config::VersionPolicy::resolve();
-@@ -381,6 +412,12 @@ pub struct EnsureLatestOutcome {
+     if installer == WINGET {
+         return None;
+@@ -415,6 +445,12 @@ pub struct EnsureLatestOutcome {
  /// another process (TUI background download, explicit `grok update`) is reused as-is. On Windows a busy leader therefore
  /// still re-downloads hourly; only the symlink layout can prove the disk is current without exec'ing the binary.
  pub async fn ensure_latest_on_disk(update_config: &UpdateConfig) -> Result<EnsureLatestOutcome> {
@@ -241,7 +236,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
      let _ensure_span = xai_grok_telemetry::region!(
          "update.ensure_latest",
          xai_grok_telemetry::region::Parent::Inherit
-@@ -565,6 +602,9 @@ impl BackgroundUpdateCheck {
+@@ -625,6 +661,9 @@ impl BackgroundUpdateCheck {
  /// binary is older than the channel pointer. If `auto_update` is enabled and the on-disk install is also behind the
  /// pointer, kicks off a download (a detached `grok update` child). Only the restart hint is shown.
  pub async fn check_update_background(update_config: &UpdateConfig) -> BackgroundUpdateCheck {
@@ -251,7 +246,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
      let Some(installer) = get_installer().await else {
          return BackgroundUpdateCheck::none();
      };
-@@ -651,6 +691,9 @@ pub async fn run_update_if_available(
+@@ -714,6 +753,9 @@ pub async fn run_update_if_available(
      trigger: CliUpdateTrigger,
      update_config: &UpdateConfig,
  ) -> Result<bool> {
@@ -261,7 +256,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
      let Some(inst) = get_installer().await else {
          return Ok(false);
      };
-@@ -706,7 +749,7 @@ pub async fn run_update_if_available(
+@@ -793,7 +835,7 @@ pub async fn run_update_if_available(
      let channel_label = format!(" [{}]", update_config.channel);
      if auto_update {
          eprintln!(
@@ -270,7 +265,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
              current_version, latest_version, channel_label
          );
          if interactive {
-@@ -734,7 +777,7 @@ pub async fn run_update_if_available(
+@@ -821,7 +863,7 @@ pub async fn run_update_if_available(
              return Ok(false);
          }
          eprintln!(
@@ -279,7 +274,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
              current_version, latest_version, channel_label
          );
          if interactive {
-@@ -876,6 +919,11 @@ pub async fn run_install_script(
+@@ -963,6 +1005,11 @@ pub async fn run_install_script(
      update_config: &UpdateConfig,
      trigger: CliUpdateTrigger,
  ) -> Result<()> {
@@ -291,7 +286,7 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
      // What's on disk is being replaced, not this (possibly stale) process's version; npm has no trustworthy disk version, so it falls back
      let from_version =
          disk_version_for_installer(installer).unwrap_or_else(get_installed_grok_version);
-@@ -1361,6 +1409,10 @@ async fn download_cli_artifact_from_gcs(
+@@ -1452,6 +1499,10 @@ async fn download_cli_artifact_from_gcs(
  
  /// Returns the version that was actually activated.
  async fn install_internal(target: Option<&str>, update_config: &UpdateConfig) -> Result<String> {
@@ -302,18 +297,18 @@ index b95cd59e89a729a07bce7b8c2e8007f2b3c3d78f..d9d84b750d3c6b0dcf696288ce5d9f72
      let bases = crate::version::cli_base_urls();
      let base_refs: Vec<&str> = bases.iter().map(String::as_str).collect();
      install_internal_from_bases(target, update_config, &base_refs).await
-@@ -2444,6 +2496,9 @@ pub async fn run_update(
+@@ -2565,6 +2616,9 @@ pub async fn run_update(
      update_config: &mut UpdateConfig,
      trigger: CliUpdateTrigger,
  ) -> Result<Option<String>> {
 +    if vendor_auto_update_forbidden() {
 +        return Err(vendor_update_blocked_err());
 +    }
-     apply_channel_switch(channel_switch, update_config).await;
-     let installer = match get_installer().await {
-         Some(i) => i,
+     let installer = get_installer().await;
+     let policy = config::VersionPolicy::resolve();
+     if let Some(version) = pinned_version
 diff --git a/crates/codegen/xai-grok-update/src/auto_update_tests.rs b/crates/codegen/xai-grok-update/src/auto_update_tests.rs
-index 115fae28850420692b287666e326f88f0b045aaf..605f6b02d4146b6db8e5cee68d6c27c81c544050 100644
+index 2e5b22015d287ff80c2e7f3a0306fed9b544d1f8..537beac3210edb8e0db7ac8c72f6656e1b74837e 100644
 --- a/crates/codegen/xai-grok-update/src/auto_update_tests.rs
 +++ b/crates/codegen/xai-grok-update/src/auto_update_tests.rs
 @@ -918,92 +918,99 @@ async fn test_cleanup_old_downloads_mixed_stable_and_alpha() {
@@ -588,7 +583,7 @@ index 115fae28850420692b287666e326f88f0b045aaf..605f6b02d4146b6db8e5cee68d6c27c8
 +    );
 +}
 diff --git a/crates/codegen/xai-grok-update/src/version.rs b/crates/codegen/xai-grok-update/src/version.rs
-index 7bd398e526d9865c1b1b3cf304fbe2d6306e1375..1dfeb9950d1df65e706afdb97a58f46eb63a6d61 100644
+index c0d5a9a3913c7bce8007a723410b65c15a067c2d..f83bd1e02b553cacadbf0e7d80bcf80c710a551e 100644
 --- a/crates/codegen/xai-grok-update/src/version.rs
 +++ b/crates/codegen/xai-grok-update/src/version.rs
 @@ -10,8 +10,8 @@ use xai_grok_shell::env::GrokBuildEnvironment;
@@ -708,11 +703,11 @@ index 4f5fddf79df731985add9ec8d49c4fd202bde48a..cf5b12c777285d98f085599e98113f34
  mod common;
  
 
-base-commit: 4247f661689354b831191f11eeeac8424993fe3d
-prerequisite-patch-id: be79529fe47a8dbb5f7f7174e04a23cfeddc63f7
-prerequisite-patch-id: 1dfbf374d3a68129d96bb06c1026e41ab50363c4
-prerequisite-patch-id: d36844c4188ff12d6b8c1bb65cc44ab9c2a05f30
+base-commit: 2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8
+prerequisite-patch-id: aa4d720df5c2bbe1654d26b3f3cb368a27da0713
+prerequisite-patch-id: dfedd1729232ff319279d5b940b28110240958d2
+prerequisite-patch-id: 9522c078c94772e70eaf8f727f9c0c25e4474983
 prerequisite-patch-id: 8dec628511f56817ca256664dc0e4d43271c68fd
 -- 
-2.43.0
+2.56.1
 

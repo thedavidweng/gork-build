@@ -34,10 +34,10 @@ index 9be9ac1a62f67b0611848f8c6d37a3c09db22769..a1339c361961d9da3dad9e9b217e278d
  
  # gRPC stack for the gated login path; compiled out unless the feature is on.
 diff --git a/crates/codegen/xai-grok-login/src/manager.rs b/crates/codegen/xai-grok-login/src/manager.rs
-index 2990843e422959cc576c5c7b4e09e1854e866573..d5afec058c404d0941951c0388556a0802f684a7 100644
+index f61eb70ae46f87d89a80fde180296e58a27fbbd8..3b81f67941fcc9d667c56cf9a8dcf98039b8e736 100644
 --- a/crates/codegen/xai-grok-login/src/manager.rs
 +++ b/crates/codegen/xai-grok-login/src/manager.rs
-@@ -681,6 +681,9 @@ impl AuthManager {
+@@ -791,6 +791,9 @@ impl AuthManager {
      /// Reads [`Self::current_or_expired`] because neither flag changes on token expiry and `current()` returns `None` during the refresh window. Fail-open: with no credential this returns `false` (not disabled).
      /// Collection paths that must not act on unknown privacy state should use the fail-closed [`Self::allows_data_collection`] instead.
      pub fn is_data_collection_disabled(&self) -> bool {
@@ -47,7 +47,7 @@ index 2990843e422959cc576c5c7b4e09e1854e866573..d5afec058c404d0941951c0388556a08
          self.current_or_expired()
              .is_some_and(|a| a.is_data_collection_disabled())
      }
-@@ -688,6 +691,9 @@ impl AuthManager {
+@@ -798,6 +801,9 @@ impl AuthManager {
      /// Missing or cleared auth (e.g. after a mid-session `/logout`) counts as disabled.
      /// Nothing may leave the machine while the privacy state is unknown.
      pub fn allows_data_collection(&self) -> bool {
@@ -58,7 +58,7 @@ index 2990843e422959cc576c5c7b4e09e1854e866573..d5afec058c404d0941951c0388556a08
              .is_some_and(|a| !a.is_data_collection_disabled())
      }
 diff --git a/crates/codegen/xai-grok-login/src/manager_tests.rs b/crates/codegen/xai-grok-login/src/manager_tests.rs
-index 2b9423b0850c7e1182a8f3ab52330caab819431a..edec7f38dc27ac551e829c4f1b522b2a4cd4f264 100644
+index 96b43a651414e28aa9c0c17210b9654aacade6a8..2bd9d3f5133a93c201f87ddb87433835e618dfd1 100644
 --- a/crates/codegen/xai-grok-login/src/manager_tests.rs
 +++ b/crates/codegen/xai-grok-login/src/manager_tests.rs
 @@ -443,34 +443,30 @@ fn clear_does_not_remove_legacy_scope() {
@@ -182,7 +182,7 @@ index 2b9423b0850c7e1182a8f3ab52330caab819431a..edec7f38dc27ac551e829c4f1b522b2a
      let err = mgr.auth().await.unwrap_err();
      assert!(
          matches!(err, AuthError::NotLoggedIn),
-@@ -3386,7 +3394,7 @@ async fn enrich_auth_inline_populates_zdr_flags() {
+@@ -3421,7 +3429,7 @@ async fn enrich_auth_inline_populates_zdr_flags() {
          key: "tok".into(),
          ..GrokAuth::test_default()
      };
@@ -191,7 +191,7 @@ index 2b9423b0850c7e1182a8f3ab52330caab819431a..edec7f38dc27ac551e829c4f1b522b2a
      mgr.enrich_auth_inline(&mut auth).await;
      assert!(auth.is_zdr_team(), "team_blocked_reasons must be merged");
      assert!(auth.coding_data_retention_opt_out);
-@@ -3410,8 +3418,8 @@ async fn enrich_auth_inline_keeps_fields_absent_from_response() {
+@@ -3445,8 +3453,8 @@ async fn enrich_auth_inline_keeps_fields_absent_from_response() {
      assert_eq!(auth.principal_id.as_deref(), Some("team-1"));
      assert!(auth.is_zdr_team());
      assert!(
@@ -202,7 +202,7 @@ index 2b9423b0850c7e1182a8f3ab52330caab819431a..edec7f38dc27ac551e829c4f1b522b2a
      );
  }
  #[tokio::test]
-@@ -3430,7 +3438,7 @@ async fn enrich_auth_inline_unreachable_server_leaves_auth_unchanged() {
+@@ -3465,7 +3473,7 @@ async fn enrich_auth_inline_unreachable_server_leaves_auth_unchanged() {
      let before = auth.clone();
      mgr.enrich_auth_inline(&mut auth).await;
      assert_eq!(auth.user_id, before.user_id);
@@ -212,7 +212,7 @@ index 2b9423b0850c7e1182a8f3ab52330caab819431a..edec7f38dc27ac551e829c4f1b522b2a
  /// `jsonwebtoken` needs a process-level CryptoProvider; tests that encode JWTs can't rely on another test having installed it first.
  fn ensure_crypto_provider() {
 diff --git a/crates/codegen/xai-grok-login/src/model.rs b/crates/codegen/xai-grok-login/src/model.rs
-index 3a4c14ac4bc162f81792746698a683c44af9fd28..d718ea417dfb01de1dea3ecee4b92f2a9b892883 100644
+index 044d0e4fac027a4070e295fb04dd4f43426551f5..dbb010bf2372a19b5c85f488b0f6e47b45f7f239 100644
 --- a/crates/codegen/xai-grok-login/src/model.rs
 +++ b/crates/codegen/xai-grok-login/src/model.rs
 @@ -11,7 +11,7 @@ const DEFAULT_EARLY_INVALIDATION_SECS: u64 = 300; // 5 minutes
@@ -233,7 +233,7 @@ index 3a4c14ac4bc162f81792746698a683c44af9fd28..d718ea417dfb01de1dea3ecee4b92f2a
      ApiKey,
  }
  
-@@ -189,6 +189,10 @@ impl GrokAuth {
+@@ -192,6 +192,10 @@ impl GrokAuth {
      /// Use this for trace-upload and research-data gates.
      /// Product analytics (`telemetry_enabled`) and user-facing sync features should use `is_zdr_team()` directly.
      pub fn is_data_collection_disabled(&self) -> bool {
@@ -244,7 +244,7 @@ index 3a4c14ac4bc162f81792746698a683c44af9fd28..d718ea417dfb01de1dea3ecee4b92f2a
          self.is_zdr_team() || self.coding_data_retention_opt_out
      }
  
-@@ -298,7 +302,7 @@ pub struct UserInfo {
+@@ -305,7 +309,7 @@ pub struct UserInfo {
      pub subscription_tier: Option<String>,
  }
  
@@ -254,7 +254,7 @@ index 3a4c14ac4bc162f81792746698a683c44af9fd28..d718ea417dfb01de1dea3ecee4b92f2a
  pub fn lookup_auth(map: &AuthStore, scope: &str) -> Option<GrokAuth> {
      let auth = map
 diff --git a/crates/codegen/xai-grok-pager/src/settings/defs.rs b/crates/codegen/xai-grok-pager/src/settings/defs.rs
-index 671138dfb9deb4047a18dc7be08eee00584519c4..37648fe8478ed7168a484066c9dce0c7eaa073c3 100644
+index 6538126b878031c3e38771d5421e04ecfba0f824..ea6013f28765a6c9a9532cb7bfe920ebec6e3b8c 100644
 --- a/crates/codegen/xai-grok-pager/src/settings/defs.rs
 +++ b/crates/codegen/xai-grok-pager/src/settings/defs.rs
 @@ -100,18 +100,11 @@ const PERMISSION_MODE_CHOICES: &[EnumChoice] = &[
@@ -281,7 +281,7 @@ index 671138dfb9deb4047a18dc7be08eee00584519c4..37648fe8478ed7168a484066c9dce0c7
  
  // Plan-mode catalog. `Ask` mode is not exposed here; it is only reachable via Shift+Tab. `supports_preview: false`
  // because toggling fires an ACP request that gates tool dispatch. Commit on Enter only.
-@@ -1136,17 +1129,13 @@ pub fn default_settings() -> Vec<SettingMeta> {
+@@ -1171,17 +1164,13 @@ pub fn default_settings() -> Vec<SettingMeta> {
              restart_required: false,
              hidden_in_minimal: false,
          },
@@ -302,7 +302,7 @@ index 671138dfb9deb4047a18dc7be08eee00584519c4..37648fe8478ed7168a484066c9dce0c7
              keywords: &[
                  "privacy",
                  "data",
-@@ -1154,7 +1143,6 @@ pub fn default_settings() -> Vec<SettingMeta> {
+@@ -1189,7 +1178,6 @@ pub fn default_settings() -> Vec<SettingMeta> {
                  "coding",
                  "retention",
                  "training",
@@ -310,7 +310,7 @@ index 671138dfb9deb4047a18dc7be08eee00584519c4..37648fe8478ed7168a484066c9dce0c7
                  "opt-out",
              ],
              kind: SettingKind::Enum {
-@@ -1308,12 +1296,11 @@ pub fn default_settings() -> Vec<SettingMeta> {
+@@ -1343,12 +1331,11 @@ pub fn default_settings() -> Vec<SettingMeta> {
              category: SettingCategory::Advanced,
              owner: SettingOwner::Shell,
              label: "Auto-update",
@@ -326,10 +326,10 @@ index 671138dfb9deb4047a18dc7be08eee00584519c4..37648fe8478ed7168a484066c9dce0c7
              hidden_in_minimal: false,
          },
 diff --git a/crates/codegen/xai-grok-pager/src/settings/registry.rs b/crates/codegen/xai-grok-pager/src/settings/registry.rs
-index fbaebaa383ffeb01f606d7e36ae7f66b526fce9e..9e3ebd8a6ee30562f5e46b9858ce5a1582e74f83 100644
+index cae83ee2843c744b56afc6f6c04828d8d0fb2ba5..0e9cdb754acbd5ee8622de0f1bc12570f5686437 100644
 --- a/crates/codegen/xai-grok-pager/src/settings/registry.rs
 +++ b/crates/codegen/xai-grok-pager/src/settings/registry.rs
-@@ -212,6 +212,8 @@ pub enum SettingValue {
+@@ -312,6 +312,8 @@ impl FeatureOverrideState {
  pub enum CodingDataSharingLock {
      Zdr,
      TeamManaged,
@@ -338,7 +338,7 @@ index fbaebaa383ffeb01f606d7e36ae7f66b526fce9e..9e3ebd8a6ee30562f5e46b9858ce5a15
  }
  
  impl CodingDataSharingLock {
-@@ -219,6 +221,7 @@ impl CodingDataSharingLock {
+@@ -319,6 +321,7 @@ impl CodingDataSharingLock {
          match self {
              Self::Zdr => "Your team has Zero Data Retention.",
              Self::TeamManaged => "Managed by your team admin.",
@@ -346,7 +346,7 @@ index fbaebaa383ffeb01f606d7e36ae7f66b526fce9e..9e3ebd8a6ee30562f5e46b9858ce5a15
          }
      }
  }
-@@ -252,7 +255,8 @@ pub struct PagerLocalSnapshot {
+@@ -352,7 +355,8 @@ pub struct PagerLocalSnapshot {
      pub plan_mode_active: bool,
      /// `[cli].show_tips` mirror; `None` means no TOML override, so the default `true` applies.
      pub show_tips: Option<bool>,
@@ -356,7 +356,7 @@ index fbaebaa383ffeb01f606d7e36ae7f66b526fce9e..9e3ebd8a6ee30562f5e46b9858ce5a15
      pub auto_update: Option<bool>,
      /// Process-wide vim-mode scrollback flag.
      /// Mirrors `appearance::cache::load_vim_mode()` at snapshot time.
-@@ -281,6 +285,7 @@ impl Default for PagerLocalSnapshot {
+@@ -383,6 +387,7 @@ impl Default for PagerLocalSnapshot {
              auto_mode: false,
              current_model_name: None,
              available_models: Vec::new(),
@@ -364,7 +364,7 @@ index fbaebaa383ffeb01f606d7e36ae7f66b526fce9e..9e3ebd8a6ee30562f5e46b9858ce5a15
              coding_data_sharing_opt_out: true,
              coding_data_sharing_lock: None,
              plan_mode_active: false,
-@@ -651,7 +656,7 @@ pub fn current_value_for(
+@@ -760,7 +765,7 @@ pub fn current_value_for(
          )),
          // CLI batch: snapshot mirrors; `None` means the effective default `true`
          "show_tips" => Some(SettingValue::Bool(pager.show_tips.unwrap_or(true))),
@@ -373,7 +373,7 @@ index fbaebaa383ffeb01f606d7e36ae7f66b526fce9e..9e3ebd8a6ee30562f5e46b9858ce5a15
          // fork_secondary_model: the baseline value folds to the empty string
          // The mirror persists the ModelId slug but the DynamicEnum canonicals are catalog display names, so resolve via the snapshot
          // A stale id passes through raw
-@@ -904,15 +909,12 @@ mod tests {
+@@ -1013,15 +1018,12 @@ mod tests {
                          "max_thoughts_width default drifts from UiConfig::default()",
                      );
                  }
@@ -391,7 +391,7 @@ index fbaebaa383ffeb01f606d7e36ae7f66b526fce9e..9e3ebd8a6ee30562f5e46b9858ce5a15
                      );
                  }
                  // CLI batch: fields live on CliConfig, not UiConfig.
-@@ -922,9 +924,8 @@ mod tests {
+@@ -1031,9 +1033,8 @@ mod tests {
                  }
                  ("auto_update", SettingKind::Bool { default }) => {
                      assert!(
@@ -419,10 +419,10 @@ index 200515d123b7169b5f17e1bf13518466d7f82b3f..0a1b85778cd6cb262297c054eca36b84
      }
  
 diff --git a/crates/codegen/xai-grok-pager/tests/settings_e2e.rs b/crates/codegen/xai-grok-pager/tests/settings_e2e.rs
-index 0269245809f76dfaf1205bc0e3dd69244cf69dc9..8c0c58530b43d8ac38ef1c1657703669b8b07115 100644
+index d8ab36e087e3e32e4d5d977a71d1c826026a18ea..275103c212349ff684bcf426bc507194f9096547 100644
 --- a/crates/codegen/xai-grok-pager/tests/settings_e2e.rs
 +++ b/crates/codegen/xai-grok-pager/tests/settings_e2e.rs
-@@ -2020,7 +2020,7 @@ fn defaults_round_trip_through_registry() {
+@@ -2053,7 +2053,7 @@ fn defaults_round_trip_through_registry() {
              "voice_stt_language" => SettingValue::Enum("en"),
              "plan_mode" => SettingValue::Enum("off"),
              "show_tips" => SettingValue::Bool(true),
@@ -431,7 +431,7 @@ index 0269245809f76dfaf1205bc0e3dd69244cf69dc9..8c0c58530b43d8ac38ef1c1657703669
              "fork_secondary_model" => SettingValue::String(String::new()),
              "show_thinking_blocks" => SettingValue::Bool(true),
              "prompt_suggestions" => SettingValue::Bool(true),
-@@ -4674,19 +4674,9 @@ fn pr9_coding_data_sharing_choices_use_canonical_strings() {
+@@ -4708,19 +4708,9 @@ fn pr9_coding_data_sharing_choices_use_canonical_strings() {
          _ => panic!("coding_data_sharing must be Enum"),
      };
      assert_eq!(
@@ -454,7 +454,7 @@ index 0269245809f76dfaf1205bc0e3dd69244cf69dc9..8c0c58530b43d8ac38ef1c1657703669
      );
  }
  
-@@ -6089,7 +6079,7 @@ fn pr13_cli_batch_defaults_roundtrip_via_current_value_for() {
+@@ -6123,7 +6113,7 @@ fn pr13_cli_batch_defaults_roundtrip_via_current_value_for() {
      use xai_grok_pager::settings::current_value_for;
      let ui = UiConfig::default();
      let pager = PagerLocalSnapshot::default();
@@ -3543,10 +3543,10 @@ index a4fff7cbe03cfa783e37e31c45d25bf16580a01d..2f42084450d59db2ebd1821c602aebfd
      }))
  }
 
-base-commit: 4247f661689354b831191f11eeeac8424993fe3d
-prerequisite-patch-id: be79529fe47a8dbb5f7f7174e04a23cfeddc63f7
-prerequisite-patch-id: 1dfbf374d3a68129d96bb06c1026e41ab50363c4
-prerequisite-patch-id: d36844c4188ff12d6b8c1bb65cc44ab9c2a05f30
+base-commit: 2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8
+prerequisite-patch-id: aa4d720df5c2bbe1654d26b3f3cb368a27da0713
+prerequisite-patch-id: dfedd1729232ff319279d5b940b28110240958d2
+prerequisite-patch-id: 9522c078c94772e70eaf8f727f9c0c25e4474983
 -- 
-2.43.0
+2.56.1
 

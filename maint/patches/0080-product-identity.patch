@@ -12,18 +12,18 @@ Gork-Risk: medium
  crates/codegen/xai-grok-pager-bin/src/main.rs |  22 +-
  .../xai-grok-pager/src/app/app_view.rs        |  11 +
  crates/codegen/xai-grok-pager/src/app/cli.rs  |  12 +-
- .../xai-grok-pager/src/app/dispatch/status.rs |   6 +
- .../src/app/dispatch/tests/status.rs          | 867 +++++++-----------
+ .../xai-grok-pager/src/app/dispatch/status.rs |   9 +-
+ .../src/app/dispatch/tests/status.rs          | 791 +++++++-----------
  .../xai-grok-pager/src/completions_cmd.rs     |  31 +-
  crates/codegen/xai-grok-pager/src/lib.rs      |   2 +-
  .../src/views/settings_modal/tests.rs         |   2 +
- 10 files changed, 393 insertions(+), 585 deletions(-)
+ 10 files changed, 372 insertions(+), 533 deletions(-)
 
 diff --git a/crates/codegen/xai-grok-login/src/manager/enrichment.rs b/crates/codegen/xai-grok-login/src/manager/enrichment.rs
-index 27ff6586e30f2ec59a224776013aea11a2832773..9c4504bd7eb035fe603fcd3ec452da5417ee7bab 100644
+index b3a72db399470a634165aa38cb565b88f0ee20ed..a4c3bb0b12982239dbfc328d628dc14fa3b4f39c 100644
 --- a/crates/codegen/xai-grok-login/src/manager/enrichment.rs
 +++ b/crates/codegen/xai-grok-login/src/manager/enrichment.rs
-@@ -246,7 +246,10 @@ pub(super) fn apply_user_info_enrichment(disk: &mut GrokAuth, user_info: UserInf
+@@ -284,7 +284,10 @@ pub(super) fn apply_user_info_enrichment(disk: &mut GrokAuth, user_info: UserInf
      if let Some(reasons) = user_info.team_blocked_reasons {
          disk.team_blocked_reasons = reasons;
      }
@@ -34,13 +34,13 @@ index 27ff6586e30f2ec59a224776013aea11a2832773..9c4504bd7eb035fe603fcd3ec452da54
 +    } else if let Some(opt_out) = user_info.coding_data_retention_opt_out {
          disk.coding_data_retention_opt_out = opt_out;
      }
-     if let Some(ref email) = user_info.email
+     disk.can_administer_team = user_info.can_administer_team;
 diff --git a/crates/codegen/xai-grok-pager-bin/Cargo.toml b/crates/codegen/xai-grok-pager-bin/Cargo.toml
-index d66f3936425bf52b5eb38b00891e43b7a37993ab..6ee57ee1a836b48a043e9a4110f83f7e97dc8433 100644
+index 520751249d22089b4cc54e2151bb699c60fcc978..001d10ede116a95b56b42b8acfe550bad4d64f6d 100644
 --- a/crates/codegen/xai-grok-pager-bin/Cargo.toml
 +++ b/crates/codegen/xai-grok-pager-bin/Cargo.toml
 @@ -3,14 +3,18 @@ name = "xai-grok-pager-bin"
- version = "1.0.38"
+ version = "1.0.45"
  edition.workspace = true
  license = "Apache-2.0"
 -authors = ["xAI"]
@@ -65,17 +65,17 @@ index d66f3936425bf52b5eb38b00891e43b7a37993ab..6ee57ee1a836b48a043e9a4110f83f7e
  [[bin]]
  name = "xai-grok-pager"
  path = "src/main.rs"
-@@ -25,7 +29,7 @@ xai-grok-pager-minimal = { path = "../xai-grok-pager-minimal" }
+@@ -26,7 +30,7 @@ xai-grok-cloud-config = { workspace = true }
  xai-grok-login = { workspace = true }
- xai-grok-shell = { workspace = true }
- xai-grok-update = { path = "../xai-grok-update" }
+ xai-grok-shell = { path = "../xai-grok-shell", default-features = false }
+ xai-grok-update = { path = "../xai-grok-update", default-features = false }
 -xai-grok-version = { workspace = true }
 +xai-grok-version = { workspace = true, features = ["privacy"] }
  xai-grok-telemetry = { workspace = true }
  xai-grok-workspace = { workspace = true }
  xai-crash-handler = { path = "../xai-crash-handler" }
 diff --git a/crates/codegen/xai-grok-pager-bin/src/main.rs b/crates/codegen/xai-grok-pager-bin/src/main.rs
-index aa448be7f2283f8d10c383c81a363077dddac9a5..ce86d4d22c1d4c10115ec89e284b773d1aa4db7f 100644
+index 34d2e437a81447418f1e5741c23d763a5ddb74a3..0c73c46e16abf6b2056edfe8d9b6b98b530969a7 100644
 --- a/crates/codegen/xai-grok-pager-bin/src/main.rs
 +++ b/crates/codegen/xai-grok-pager-bin/src/main.rs
 @@ -3,7 +3,8 @@
@@ -142,7 +142,7 @@ index aa448be7f2283f8d10c383c81a363077dddac9a5..ce86d4d22c1d4c10115ec89e284b773d
              xai_grok_version::display_version_with_commit(
                  env!("VERSION_WITH_COMMIT"),
                  xai_grok_update::channel_label(),
-@@ -1989,7 +1990,8 @@ fn install_heap_profile_hooks() {
+@@ -1990,7 +1991,8 @@ fn install_heap_profile_hooks() {
  }
  fn version_text(channel_label: &str) -> String {
      format!(
@@ -152,7 +152,7 @@ index aa448be7f2283f8d10c383c81a363077dddac9a5..ce86d4d22c1d4c10115ec89e284b773d
          xai_grok_version::display_version_with_commit(
              xai_grok_version::full_version(),
              channel_label,
-@@ -2913,7 +2915,7 @@ mod tests {
+@@ -2932,7 +2934,7 @@ mod tests {
              let mut output = Vec::new();
              write_version(&mut output, label).unwrap();
              let output = String::from_utf8(output).unwrap();
@@ -162,12 +162,12 @@ index aa448be7f2283f8d10c383c81a363077dddac9a5..ce86d4d22c1d4c10115ec89e284b773d
              assert!(output.ends_with(expected_suffix), "{output:?}");
          }
 diff --git a/crates/codegen/xai-grok-pager/src/app/app_view.rs b/crates/codegen/xai-grok-pager/src/app/app_view.rs
-index fc9a4553c6c6d4cb850c53783fe1ccffb3527d94..3ed214701e583607ca58d331e22af3e1c695a7c4 100644
+index 42c1904ae7ffb7cd6ef589036891896c304eaebc..27d60c273f63e9f6a34000509091b8adbde71638 100644
 --- a/crates/codegen/xai-grok-pager/src/app/app_view.rs
 +++ b/crates/codegen/xai-grok-pager/src/app/app_view.rs
-@@ -1203,6 +1203,10 @@ impl AppView {
+@@ -1172,6 +1172,10 @@ impl AppView {
+     }
      /// Why `coding_data_sharing` is locked for this user (`None` means editable).
-     /// Mirrors the dispatch guards in `set_coding_data_sharing`.
      pub fn coding_data_sharing_lock(&self) -> Option<crate::settings::CodingDataSharingLock> {
 +        // Gork Build: retention is locked to opt-out for every account.
 +        if xai_grok_version::coding_data_retention_locked_opt_out() {
@@ -175,8 +175,8 @@ index fc9a4553c6c6d4cb850c53783fe1ccffb3527d94..3ed214701e583607ca58d331e22af3e1
 +        }
          if self.is_zdr {
              Some(crate::settings::CodingDataSharingLock::Zdr)
-         } else if self.is_team_non_admin() {
-@@ -1216,7 +1220,14 @@ impl AppView {
+         } else if self.can_administer_team == Some(false) {
+@@ -1185,7 +1189,14 @@ impl AppView {
          self.coding_data_pending_write.map(|w| w.opted_in)
      }
      /// Welcome privacy banner visibility gates.
@@ -229,10 +229,10 @@ index 87f63aef9443ec272ef9a37dfd774b6114d08d8f..b33783e25c5312c0c31ac850c6451cf5
          Self::parse_from(std::iter::once(bin_name).chain(std::env::args().skip(1)))
      }
 diff --git a/crates/codegen/xai-grok-pager/src/app/dispatch/status.rs b/crates/codegen/xai-grok-pager/src/app/dispatch/status.rs
-index baa6baf7dbfe2321b74aeb2d2795d2998b678fcd..dbe8cb450868af69b05f6dca65cb60f9b943cb03 100644
+index 70e2d5fed418e09f19b35f46d79d8e2e7d2324c9..52477401700df4c41ff720d116ef01cfd18c75ca 100644
 --- a/crates/codegen/xai-grok-pager/src/app/dispatch/status.rs
 +++ b/crates/codegen/xai-grok-pager/src/app/dispatch/status.rs
-@@ -235,6 +235,12 @@ pub(super) fn set_coding_data_sharing(
+@@ -236,6 +236,11 @@ pub(super) fn set_coding_data_sharing(
      opted_in: bool,
      source: xai_grok_telemetry::events::CodingDataConsentSource,
  ) -> Vec<Effect> {
@@ -241,12 +241,22 @@ index baa6baf7dbfe2321b74aeb2d2795d2998b678fcd..dbe8cb450868af69b05f6dca65cb60f9
 +        app.show_toast("\u{2717} Gork Build locks coding data retention to opt-out");
 +        return vec![];
 +    }
-+    // ── Guard 1: Enterprise ZDR ──────────────────────────────────────
-     if app.is_zdr {
-         app.show_toast("\u{2717} Cannot change: Zero Data Retention enabled");
-         return vec![];
+     match app.coding_data_sharing_lock() {
+         Some(CodingDataSharingLock::Zdr) => {
+             app.show_toast("\u{2717} Cannot change: Zero Data Retention enabled");
+@@ -245,7 +250,9 @@ pub(super) fn set_coding_data_sharing(
+             app.show_toast("\u{2717} Data sharing is controlled by your team admin");
+             return vec![];
+         }
+-        None => {}
++        // PrivacyBuild is handled by Guard 0 for opt-in; opting out must remain
++        // possible so a noncompliant local value can be corrected.
++        Some(CodingDataSharingLock::PrivacyBuild) | None => {}
+     }
+     let agent_id = coding_data_sharing_agent_id(app);
+     let prev = !app.coding_data_retention_opt_out;
 diff --git a/crates/codegen/xai-grok-pager/src/app/dispatch/tests/status.rs b/crates/codegen/xai-grok-pager/src/app/dispatch/tests/status.rs
-index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515cfe29ca7 100644
+index e5a1b78b533275aea3da918c0365d278f0509429..550cca7f8ac127390a44973906946b1e19f4693f 100644
 --- a/crates/codegen/xai-grok-pager/src/app/dispatch/tests/status.rs
 +++ b/crates/codegen/xai-grok-pager/src/app/dispatch/tests/status.rs
 @@ -2,20 +2,28 @@
@@ -384,7 +394,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn set_coding_data_sharing_blocked_by_zdr_even_if_idempotent() {
      let mut app = test_app_with_agent();
-@@ -129,12 +145,12 @@ fn set_coding_data_sharing_blocked_by_zdr_even_if_idempotent() {
+@@ -129,7 +145,7 @@ fn set_coding_data_sharing_blocked_by_zdr_even_if_idempotent() {
      let effects = dispatch(Action::SetCodingDataSharing { opted_in: true }, &mut app);
      assert!(effects.is_empty());
      assert!(app.privacy_banner_acked.is_none());
@@ -393,14 +403,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert!(read_toast(&app).contains("Zero Data Retention"));
  }
  
--/// Non-admin team members are blocked from toggling (matches desktop).
--/// The blocked path toasts and short-circuits.
-+/// Non-admin team members are blocked from toggling (matches
-+/// desktop). The blocked path toasts and short-circuits.
- #[test]
- fn set_coding_data_sharing_blocked_non_admin() {
-     let mut app = test_app_with_agent();
-@@ -144,7 +160,7 @@ fn set_coding_data_sharing_blocked_non_admin() {
+@@ -143,7 +159,7 @@ fn set_coding_data_sharing_blocked_non_admin() {
      let effects = dispatch(Action::SetCodingDataSharing { opted_in: false }, &mut app);
      assert!(effects.is_empty());
      assert!(app.privacy_banner_acked.is_none());
@@ -409,48 +412,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      let toast = read_toast(&app);
      assert!(
          toast.contains("team admin"),
-@@ -152,7 +168,8 @@ fn set_coding_data_sharing_blocked_non_admin() {
-     );
- }
- 
--/// Admin team members can toggle.
-+/// Admin team members CAN toggle. The admin-allowed path produces
-+/// an Effect carrying the rollback value.
- #[test]
- fn set_coding_data_sharing_allowed_for_admin() {
-     let mut app = test_app_with_agent();
-@@ -170,8 +187,16 @@ fn set_coding_data_sharing_allowed_for_admin() {
-         .iter()
-         .find(|e| matches!(e, Effect::SetCodingDataSharing { .. }))
-     {
--        Some(Effect::SetCodingDataSharing { opted_in, .. }) => {
-+        Some(Effect::SetCodingDataSharing {
-+            opted_in,
-+            rollback_to_opted_in,
-+            ..
-+        }) => {
-             assert!(!*opted_in, "Effect must carry opted_in=false");
-+            assert!(
-+                *rollback_to_opted_in,
-+                "rollback_to_opted_in must capture pre-toggle opt-in=true",
-+            );
-         }
-         other => panic!("expected SetCodingDataSharing Effect, got {effects:?} ({other:?})"),
-     }
-@@ -181,9 +206,11 @@ fn set_coding_data_sharing_allowed_for_admin() {
-         "admin-allowed dispatch must optimistically flip state",
-     );
-     assert!(app.privacy_banner_acked.is_none());
-+    assert!(!app.privacy_banner_opt_in_inflight);
- }
- 
--/// Non-idempotent dispatch emits one Effect and mutates state optimistically.
-+/// Non-idempotent dispatch emits one Effect AND mutates state
-+/// optimistically.
- #[test]
- fn set_coding_data_sharing_produces_effect_and_optimistic_mutation() {
-     let mut app = test_app_with_agent();
-@@ -202,10 +229,15 @@ fn set_coding_data_sharing_produces_effect_and_optimistic_mutation() {
+@@ -170,10 +186,15 @@ fn set_coding_data_sharing_produces_effect_and_optimistic_mutation() {
          Some(Effect::SetCodingDataSharing {
              agent_id,
              opted_in,
@@ -466,7 +428,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              assert_eq!(
                  *seq, app.coding_data_write_seq,
                  "the effect must carry the generation it was dispatched under",
-@@ -219,22 +251,15 @@ fn set_coding_data_sharing_produces_effect_and_optimistic_mutation() {
+@@ -187,22 +208,15 @@ fn set_coding_data_sharing_produces_effect_and_optimistic_mutation() {
          "dispatch must optimistically mutate state",
      );
      assert!(app.privacy_banner_acked.is_none());
@@ -493,7 +455,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn coding_data_sharing_updated_re_anchors_state() {
      let mut app = test_app_with_agent();
-@@ -255,19 +280,19 @@ fn coding_data_sharing_updated_re_anchors_state() {
+@@ -223,19 +237,19 @@ fn coding_data_sharing_updated_re_anchors_state() {
      // State re-anchored (was already true, stays true).
      assert!(app.coding_data_retention_opt_out);
      assert!(
@@ -519,7 +481,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      app.coding_data_retention_opt_out = true;
      let id = AgentId(0);
      let seq = app.coding_data_write_seq;
-@@ -287,24 +312,26 @@ fn coding_data_sharing_updated_corrects_state_if_server_disagrees() {
+@@ -255,24 +269,26 @@ fn coding_data_sharing_updated_corrects_state_if_server_disagrees() {
      );
  }
  
@@ -554,7 +516,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              seq,
          }),
          &mut app,
-@@ -326,22 +353,21 @@ fn coding_data_sharing_failed_rolls_back_and_toasts_error() {
+@@ -294,22 +310,21 @@ fn coding_data_sharing_failed_rolls_back_and_toasts_error() {
      assert!(toast.contains('\u{2717}'), "failure toast uses ✗: {toast}");
  }
  
@@ -582,7 +544,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              seq,
          }),
          &mut app,
-@@ -355,7 +381,8 @@ fn coding_data_sharing_failed_rolls_back_to_opt_out() {
+@@ -323,7 +338,8 @@ fn coding_data_sharing_failed_rolls_back_to_opt_out() {
  }
  
  /// Optimistic mutation refreshes any open settings modal.
@@ -592,7 +554,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn set_coding_data_sharing_refreshes_open_modal_snapshot() {
      let mut app = test_app_with_agent();
-@@ -365,11 +392,7 @@ fn set_coding_data_sharing_refreshes_open_modal_snapshot() {
+@@ -333,11 +349,7 @@ fn set_coding_data_sharing_refreshes_open_modal_snapshot() {
      // Verify snapshot reads opted-in.
      let agent_id = AgentId(0);
      {
@@ -605,7 +567,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              Some(crate::views::modal::ActiveModal::Settings { state }) => state,
              _ => panic!("expected Settings modal open after OpenSettings dispatch"),
          };
-@@ -381,11 +404,7 @@ fn set_coding_data_sharing_refreshes_open_modal_snapshot() {
+@@ -349,11 +361,7 @@ fn set_coding_data_sharing_refreshes_open_modal_snapshot() {
      // Dispatch the toggle.
      let _ = dispatch(Action::SetCodingDataSharing { opted_in: false }, &mut app);
      // Snapshot now reflects the optimistic mutation.
@@ -618,7 +580,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          Some(crate::views::modal::ActiveModal::Settings { state }) => state,
          _ => panic!("Settings modal must still be open after SetCodingDataSharing dispatch"),
      };
-@@ -395,7 +414,8 @@ fn set_coding_data_sharing_refreshes_open_modal_snapshot() {
+@@ -363,7 +371,8 @@ fn set_coding_data_sharing_refreshes_open_modal_snapshot() {
      );
  }
  
@@ -628,7 +590,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn coding_data_sharing_failed_refreshes_open_modal_snapshot() {
      let mut app = test_app_with_agent();
-@@ -409,15 +429,12 @@ fn coding_data_sharing_failed_refreshes_open_modal_snapshot() {
+@@ -377,15 +386,12 @@ fn coding_data_sharing_failed_refreshes_open_modal_snapshot() {
          Action::TaskComplete(TaskResult::CodingDataSharingFailed {
              agent_id: AgentId(0),
              error: "x".into(),
@@ -646,7 +608,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          Some(crate::views::modal::ActiveModal::Settings { state }) => state,
          _ => panic!("Settings modal must still be open after rollback TaskResult"),
      };
-@@ -434,29 +451,30 @@ fn set_coding_data_sharing_is_silent_in_both_directions() {
+@@ -402,11 +408,9 @@ fn set_coding_data_sharing_is_silent_in_both_directions() {
          app.coding_data_retention_opt_out = opted_in; // a real change either way
          let _ = dispatch(Action::SetCodingDataSharing { opted_in }, &mut app);
          assert!(
@@ -660,15 +622,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          );
      }
  }
- 
--/// The failure toast substitutes a generic placeholder when the error string is too long or contains control characters / newlines.
--/// Pins the scrub contract.
-+/// The failure toast
-+/// substitutes a generic placeholder when the error string is
-+/// too long OR contains control characters / newlines. Pins the
-+/// scrub contract.
- #[test]
- fn coding_data_sharing_failed_scrubs_long_error_messages() {
+@@ -418,13 +422,14 @@ fn coding_data_sharing_failed_scrubs_long_error_messages() {
      let mut app = test_app_with_agent();
      app.coding_data_retention_opt_out = true;
      let id = AgentId(0);
@@ -684,7 +638,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              seq,
          }),
          &mut app,
-@@ -473,8 +491,9 @@ fn coding_data_sharing_failed_scrubs_long_error_messages() {
+@@ -441,8 +446,9 @@ fn coding_data_sharing_failed_scrubs_long_error_messages() {
      );
  }
  
@@ -696,7 +650,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn coding_data_sharing_failed_scrubs_control_chars_in_error() {
      let mut app = test_app_with_agent();
-@@ -487,6 +506,7 @@ fn coding_data_sharing_failed_scrubs_control_chars_in_error() {
+@@ -455,6 +461,7 @@ fn coding_data_sharing_failed_scrubs_control_chars_in_error() {
          Action::TaskComplete(TaskResult::CodingDataSharingFailed {
              agent_id: id,
              error: multiline.clone(),
@@ -704,19 +658,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              seq,
          }),
          &mut app,
-@@ -503,8 +523,9 @@ fn coding_data_sharing_failed_scrubs_control_chars_in_error() {
-     );
- }
- 
--/// The scrub path preserves short, sanitised error messages verbatim.
--/// The typical happy-path shell-side error string stays unscrubbed.
-+/// The scrub path preserves short,
-+/// sanitised error messages verbatim — the typical happy-path
-+/// shell-side error string stays unscrubbed.
- #[test]
- fn coding_data_sharing_failed_preserves_short_clean_error_message() {
-     let mut app = test_app_with_agent();
-@@ -516,6 +537,7 @@ fn coding_data_sharing_failed_preserves_short_clean_error_message() {
+@@ -508,6 +515,7 @@ fn coding_data_sharing_failed_preserves_short_clean_error_message() {
          Action::TaskComplete(TaskResult::CodingDataSharingFailed {
              agent_id: id,
              error: short_clean.clone(),
@@ -724,7 +666,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              seq,
          }),
          &mut app,
-@@ -531,10 +553,11 @@ fn coding_data_sharing_failed_preserves_short_clean_error_message() {
+@@ -523,10 +531,11 @@ fn coding_data_sharing_failed_preserves_short_clean_error_message() {
      );
  }
  
@@ -738,7 +680,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert_eq!(scrub_error_for_toast(""), "");
      assert_eq!(scrub_error_for_toast("ok"), "ok");
      assert_eq!(scrub_error_for_toast("network timeout"), "network timeout");
-@@ -556,8 +579,11 @@ fn scrub_error_for_toast_unit() {
+@@ -553,8 +562,11 @@ fn scrub_error_for_toast_unit() {
          scrub_error_for_toast("hi\rthere"),
          "server error (see logs for details)"
      );
@@ -752,7 +694,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert_eq!(
          scrub_error_for_toast("opt\u{202E}-out"),
          "server error (see logs for details)",
-@@ -587,20 +613,20 @@ fn set_coding_data_sharing_no_agents_still_emits_effect() {
+@@ -584,20 +596,20 @@ fn set_coding_data_sharing_no_agents_still_emits_effect() {
      app.agents.clear();
      app.active_view = ActiveView::Welcome;
      app.coding_data_retention_opt_out = true;
@@ -782,14 +724,14 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert!(app.privacy_banner_acked.is_none());
  }
  
-@@ -612,378 +638,97 @@ fn privacy_banner_ready_app() -> AppView {
+@@ -609,27 +621,19 @@ fn privacy_banner_ready_app() -> AppView {
      app.privacy_notice_rollout = true;
      app.privacy_banner_acked = None;
      app.privacy_banner_reshow_days = None;
 -    app.coding_data_pending_write = None;
 +    app.privacy_banner_opt_in_inflight = false;
      app.is_zdr = false;
-     app.team_name = None;
+     app.can_administer_team = Some(true);
      app.coding_data_retention_opt_out = true;
      app
  }
@@ -815,71 +757,22 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
 +    let app = privacy_banner_ready_app();
      assert!(
          !app.privacy_banner_should_show(),
--        "recently acked, no reshow"
-+        "Gork Build must never surface the retention opt-in banner"
+         "recently acked, no reshow"
+@@ -895,307 +899,78 @@ fn privacy_banner_opt_in_success_acks() {
      );
--
--    app.privacy_banner_reshow_days = Some(30);
--    app.privacy_banner_acked = Some("2020-01-01T00:00:00Z".into());
--    assert!(
--        app.privacy_banner_should_show(),
--        "acked long ago + reshow_days"
--    );
--
--    app.privacy_notice_rollout = false;
--    assert!(!app.privacy_banner_should_show(), "rollout off");
  }
  
--/// `[Opt in]` success: ACP confirmation acks the banner.
+-/// `[Opt in]` failure: no ack; welcome toast carries the error.
 +/// Opt-in and Opt-out banner actions are inert under the privacy lock
 +/// because `privacy_banner_should_show` is always false.
  #[test]
--fn privacy_banner_opt_in_success_acks() {
+-fn privacy_banner_opt_in_failure_no_ack_sets_welcome_toast() {
 +fn privacy_banner_opt_in_and_opt_out_are_inert_in_gork_build() {
      let mut app = privacy_banner_ready_app();
      let effects = dispatch(Action::PrivacyBannerOptIn, &mut app);
 -    assert_eq!(effects.len(), 1);
--    assert!(matches!(
--        effects.first(),
--        Some(Effect::SetCodingDataSharing { opted_in: true, .. })
--    ));
 -    assert_eq!(app.coding_data_pending_opted_in(), Some(true));
--    assert!(!app.coding_data_retention_opt_out);
--    assert!(app.privacy_banner_acked.is_none());
 -
--    let seq = app.coding_data_write_seq;
--    let ack_effects = dispatch(
--        Action::TaskComplete(TaskResult::CodingDataSharingUpdated {
--            agent_id: AgentId(0),
--            opted_in: true,
--            seq,
--        }),
--        &mut app,
--    );
--    assert!(app.coding_data_pending_write.is_none());
--    assert!(app.privacy_banner_acked.is_some());
--    assert!(!app.privacy_banner_should_show());
-+    assert!(effects.is_empty(), "OptIn must emit nothing: {effects:?}");
-+    assert!(!app.privacy_banner_opt_in_inflight);
-     assert!(
--        ack_effects
--            .iter()
--            .any(|e| matches!(e, Effect::PersistPrivacyBannerAcked { .. })),
--        "success must persist ack: {ack_effects:?}"
-+        app.coding_data_retention_opt_out,
-+        "OptIn must not opt the user in"
-     );
--}
--
--/// `[Opt in]` failure: no ack; welcome toast carries the error.
--#[test]
--fn privacy_banner_opt_in_failure_no_ack_sets_welcome_toast() {
--    let mut app = privacy_banner_ready_app();
--    let effects = dispatch(Action::PrivacyBannerOptIn, &mut app);
--    assert_eq!(effects.len(), 1);
--    assert_eq!(app.coding_data_pending_opted_in(), Some(true));
-+    assert!(app.privacy_banner_acked.is_none());
- 
 -    let seq = app.coding_data_write_seq;
 -    let fail_effects = dispatch(
 -        Action::TaskComplete(TaskResult::CodingDataSharingFailed {
@@ -891,11 +784,11 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
 -    );
 -    assert!(fail_effects.is_empty());
 -    assert!(app.coding_data_pending_write.is_none());
-+    let effects = dispatch(Action::PrivacyBannerOptOut, &mut app);
-+    assert!(effects.is_empty(), "OptOut must emit nothing: {effects:?}");
-     assert!(app.privacy_banner_acked.is_none());
--    assert!(
--        app.coding_data_retention_opt_out,
+-    assert!(app.privacy_banner_acked.is_none());
++    assert!(effects.is_empty(), "OptIn must emit nothing: {effects:?}");
++    assert!(!app.privacy_banner_opt_in_inflight);
+     assert!(
+         app.coding_data_retention_opt_out,
 -        "rollback restores opt-out"
 -    );
 -    assert!(
@@ -910,8 +803,14 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
 -    assert!(
 -        toast.contains("coding data sharing"),
 -        "welcome toast on [Opt in] failure: {toast}"
--    );
++        "OptIn must not opt the user in"
+     );
 -    assert!(toast.contains("server error"), "error in toast: {toast}");
++    assert!(app.privacy_banner_acked.is_none());
++
++    let effects = dispatch(Action::PrivacyBannerOptOut, &mut app);
++    assert!(effects.is_empty(), "OptOut must emit nothing: {effects:?}");
++    assert!(app.privacy_banner_acked.is_none());
  }
  
 -/// `[Opt out]` while an `[Opt in]` ACP call is inflight must be a no-op:
@@ -1059,7 +958,8 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert!(
          !app.privacy_banner_should_show(),
 -        "the pending write already carries the user's answer"
--    );
++        "the banner is gone the moment it is dismissed"
+     );
 -
 -    let _ = dispatch(
 -        Action::TaskComplete(TaskResult::CodingDataSharingUpdated {
@@ -1068,8 +968,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
 -            seq: app.coding_data_write_seq,
 -        }),
 -        &mut app,
-+        "the banner is gone the moment it is dismissed"
-     );
+-    );
 -    assert!(app.privacy_banner_acked.is_some(), "the reply acks");
 -    assert!(!app.privacy_banner_should_show());
 -}
@@ -1209,7 +1108,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          let mut app = privacy_banner_ready_app();
          app.coding_data_retention_opt_out = false;
  
-@@ -1001,35 +746,25 @@ fn stale_reply_after_newer_success_or_double_failure_keeps_opt_in() {
+@@ -1213,35 +988,25 @@ fn stale_reply_after_newer_success_or_double_failure_keeps_opt_in() {
          );
          assert_eq!(app.coding_data_write_seq, 1);
  
@@ -1252,7 +1151,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
                  seq: 1,
              }
          } else {
-@@ -1044,18 +779,17 @@ fn stale_reply_after_newer_success_or_double_failure_keeps_opt_in() {
+@@ -1256,18 +1021,17 @@ fn stale_reply_after_newer_success_or_double_failure_keeps_opt_in() {
          assert!(effects.is_empty(), "stale reply must emit nothing");
          assert!(
              !app.coding_data_retention_opt_out,
@@ -1277,14 +1176,13 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn privacy_banner_opt_out_is_idempotent() {
      let mut app = privacy_banner_ready_app();
-@@ -1067,21 +801,69 @@ fn privacy_banner_opt_out_is_idempotent() {
+@@ -1279,21 +1043,69 @@ fn privacy_banner_opt_out_is_idempotent() {
      );
  }
  
 -/// A duplicate Settings opt-out rides the pending write: a second write would supersede the first and drop its reply for nothing new.
 +/// Settings Opt out while already out (banner eligible): acks, no ACP write.
- #[test]
--fn duplicate_settings_opt_out_rides_the_pending_write() {
++#[test]
 +fn settings_opt_out_while_already_out_acks_without_write() {
 +    let mut app = privacy_banner_ready_app();
 +    assert!(app.privacy_banner_should_show());
@@ -1312,7 +1210,8 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
 +}
 +
 +/// Settings Opt out while currently in: acks now + ACP write.
-+#[test]
+ #[test]
+-fn duplicate_settings_opt_out_rides_the_pending_write() {
 +fn settings_opt_out_from_in_acks_now_and_writes() {
      let mut app = privacy_banner_ready_app();
      app.coding_data_retention_opt_out = false;
@@ -1356,7 +1255,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  }
  
  /// Re-committing Opt in while the first write is inflight must not ack.
-@@ -1102,7 +884,7 @@ fn settings_opt_in_recommitted_while_inflight_does_not_ack() {
+@@ -1314,7 +1126,7 @@ fn settings_opt_in_recommitted_while_inflight_does_not_ack() {
              .any(|e| matches!(e, Effect::PersistPrivacyBannerAcked { .. })),
          "first commit must not ack: {first:?}"
      );
@@ -1365,7 +1264,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert!(app.privacy_banner_acked.is_none());
      let seq = app.coding_data_write_seq;
      assert_eq!(seq, 1);
-@@ -1120,7 +902,7 @@ fn settings_opt_in_recommitted_while_inflight_does_not_ack() {
+@@ -1332,7 +1144,7 @@ fn settings_opt_in_recommitted_while_inflight_does_not_ack() {
              .any(|e| matches!(e, Effect::SetCodingDataSharing { .. })),
          "re-commit while inflight must not write again: {again:?}"
      );
@@ -1374,7 +1273,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert_eq!(app.coding_data_write_seq, seq);
      assert!(app.privacy_banner_acked.is_none());
  
-@@ -1128,18 +910,20 @@ fn settings_opt_in_recommitted_while_inflight_does_not_ack() {
+@@ -1340,18 +1152,20 @@ fn settings_opt_in_recommitted_while_inflight_does_not_ack() {
          Action::TaskComplete(TaskResult::CodingDataSharingFailed {
              agent_id: AgentId(0),
              error: "server error".into(),
@@ -1397,7 +1296,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn settings_choice_does_not_ack_when_rollout_off() {
      for opted_in in [true, false] {
-@@ -1186,14 +970,12 @@ fn dispatch_rename_session_updates_display_name_locally() {
+@@ -1398,14 +1212,12 @@ fn dispatch_rename_session_updates_display_name_locally() {
      let effects = dispatch_rename_session(&mut app, "renamed via slash".into());
      assert_eq!(effects.len(), 1);
      assert_eq!(
@@ -1415,7 +1314,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              assert_eq!(
                  *kind,
                  xai_grok_shell::session::unified_list::SessionKind::Build,
-@@ -1210,13 +992,11 @@ fn dispatch_rename_session_strips_controls_before_display_name_and_effect() {
+@@ -1422,13 +1234,11 @@ fn dispatch_rename_session_strips_controls_before_display_name_and_effect() {
      let effects =
          dispatch_rename_session(&mut app, "  Hello\u{1b}[31mWorld\u{07}\u{9b}C1  ".into());
      assert_eq!(
@@ -1431,7 +1330,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          [Effect::RenameSession { title, .. }] => {
              assert_eq!(title, "Hello[31mWorldC1");
          }
-@@ -1230,9 +1010,7 @@ fn dispatch_rename_session_strips_controls_before_display_name_and_effect() {
+@@ -1442,9 +1252,7 @@ fn dispatch_rename_session_strips_controls_before_display_name_and_effect() {
          "control-only title must not emit RenameSession: {effects:?}"
      );
      assert!(
@@ -1442,7 +1341,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          "control-only title must not paint a blank/dirty display_name"
      );
      assert!(
-@@ -1248,7 +1026,7 @@ fn dispatch_rename_session_chat_kind_stamps_kind_chat() {
+@@ -1460,7 +1268,7 @@ fn dispatch_rename_session_chat_kind_stamps_kind_chat() {
      agent.chat_kind = true;
      agent.conversation_entry = true;
      let effects = dispatch_rename_session(&mut app, "chat rename".into());
@@ -1451,7 +1350,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          [Effect::RenameSession { kind, title, .. }] => {
              assert_eq!(title, "chat rename");
              assert_eq!(
-@@ -1266,11 +1044,11 @@ fn dispatch_rename_session_sticky_chat_local_build_stays_build() {
+@@ -1478,11 +1286,11 @@ fn dispatch_rename_session_sticky_chat_local_build_stays_build() {
      let mut app = test_app_with_agent();
      app.chat_mode = true;
      let agent = app.agents.get_mut(&AgentId(0)).unwrap();
@@ -1465,7 +1364,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          [Effect::RenameSession { kind, title, .. }] => {
              assert_eq!(title, "local title");
              assert_eq!(
-@@ -1351,9 +1129,7 @@ fn dispatch_reset_session_title_clears_titles_and_emits_effect() {
+@@ -1563,9 +1371,7 @@ fn dispatch_reset_session_title_clears_titles_and_emits_effect() {
          agent.generated_session_title = Some("Manual".into());
      }
      let effects = dispatch_reset_session_title(&mut app);
@@ -1476,7 +1375,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert!(
          agent.display_name.is_none(),
          "optimistic unpin must clear display_name"
-@@ -1367,7 +1143,7 @@ fn dispatch_reset_session_title_clears_titles_and_emits_effect() {
+@@ -1579,7 +1385,7 @@ fn dispatch_reset_session_title_clears_titles_and_emits_effect() {
          "Manual",
          "dashboard/tab entry_title must not stay the manual pin"
      );
@@ -1485,7 +1384,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          [
              Effect::ResetSessionTitle {
                  agent_id,
-@@ -1401,9 +1177,7 @@ fn dispatch_reset_session_title_never_manual_keeps_generated_title() {
+@@ -1613,9 +1419,7 @@ fn dispatch_reset_session_title_never_manual_keeps_generated_title() {
          agent.generated_session_title = Some("Auto".into());
      }
      let effects = dispatch_reset_session_title(&mut app);
@@ -1496,7 +1395,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert!(agent.display_name.is_none());
      assert_eq!(agent.generated_session_title.as_deref(), Some("Auto"));
      assert_eq!(
-@@ -1413,7 +1187,7 @@ fn dispatch_reset_session_title_never_manual_keeps_generated_title() {
+@@ -1625,7 +1429,7 @@ fn dispatch_reset_session_title_never_manual_keeps_generated_title() {
      );
      assert!(
          matches!(
@@ -1505,7 +1404,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              [Effect::ResetSessionTitle {
                  kind: xai_grok_shell::session::unified_list::SessionKind::Build,
                  ..
-@@ -1435,7 +1209,7 @@ fn dispatch_reset_session_title_sticky_chat_local_build_stays_build() {
+@@ -1647,7 +1451,7 @@ fn dispatch_reset_session_title_sticky_chat_local_build_stays_build() {
          agent.generated_session_title = Some("Auto".into());
      }
      let effects = dispatch_reset_session_title(&mut app);
@@ -1514,7 +1413,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          [Effect::ResetSessionTitle { kind, .. }] => {
              assert_eq!(
                  *kind,
-@@ -1445,15 +1219,9 @@ fn dispatch_reset_session_title_sticky_chat_local_build_stays_build() {
+@@ -1657,15 +1461,9 @@ fn dispatch_reset_session_title_sticky_chat_local_build_stays_build() {
          }
          other => panic!("expected ResetSessionTitle, got {other:?}"),
      }
@@ -1532,7 +1431,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          Some("Auto")
      );
  }
-@@ -1468,18 +1236,13 @@ fn dispatch_reset_session_title_refuses_chat_kind() {
+@@ -1680,18 +1478,13 @@ fn dispatch_reset_session_title_refuses_chat_kind() {
          agent.display_name = Some("Chat title".into());
          agent.generated_session_title = Some("Kept".into());
      }
@@ -1553,7 +1452,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert_eq!(agent.display_name.as_deref(), Some("Chat title"));
      assert_eq!(agent.generated_session_title.as_deref(), Some("Kept"));
      assert_eq!(agent.scrollback.len(), scrollback_len_before + 1);
-@@ -1497,15 +1260,20 @@ fn dispatch_reset_session_title_refuses_chat_kind() {
+@@ -1709,15 +1502,20 @@ fn dispatch_reset_session_title_refuses_chat_kind() {
      );
  }
  
@@ -1578,7 +1477,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      let _ = dispatch(Action::SetCompactMode(true), &mut app);
      assert!(app.current_ui.compact_mode);
  
-@@ -1518,10 +1286,11 @@ fn dispatch_confirm_reset_setting_reset_dispatches_typed_setter_for_shared_bool(
+@@ -1730,10 +1528,11 @@ fn dispatch_confirm_reset_setting_reset_dispatches_typed_setter_for_shared_bool(
          &mut app,
      );
  
@@ -1593,7 +1492,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
              assert_eq!(*key, "compact_mode");
              assert_eq!(value, &SettingValue::Bool(false));
          }
-@@ -1529,7 +1298,8 @@ fn dispatch_confirm_reset_setting_reset_dispatches_typed_setter_for_shared_bool(
+@@ -1741,7 +1540,8 @@ fn dispatch_confirm_reset_setting_reset_dispatches_typed_setter_for_shared_bool(
      }
      // In-memory state is reset to the default.
      assert!(!app.current_ui.compact_mode);
@@ -1603,7 +1502,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      let agent = app.agents.get(&AgentId(0)).expect("agent must exist");
      match &agent.active_modal {
          Some(ActiveModal::Settings { state }) => {
-@@ -1542,13 +1312,15 @@ fn dispatch_confirm_reset_setting_reset_dispatches_typed_setter_for_shared_bool(
+@@ -1754,13 +1554,15 @@ fn dispatch_confirm_reset_setting_reset_dispatches_typed_setter_for_shared_bool(
      }
  }
  
@@ -1622,7 +1521,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      with_theme_test_env(|| {
          let mut app = test_app_with_agent();
          // Flip theme to a non-default first.
-@@ -1564,10 +1336,10 @@ fn dispatch_confirm_reset_setting_reset_dispatches_typed_setter_for_shared_enum(
+@@ -1776,10 +1578,10 @@ fn dispatch_confirm_reset_setting_reset_dispatches_typed_setter_for_shared_enum(
              &mut app,
          );
  
@@ -1636,7 +1535,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
                  assert_eq!(*key, "theme");
                  assert_eq!(value, &SettingValue::Enum("groknight"));
              }
-@@ -1587,10 +1359,7 @@ fn seed_scrolled_up(app: &mut AppView) {
+@@ -1799,10 +1601,7 @@ fn seed_scrolled_up(app: &mut AppView) {
  }
  
  fn current_usage_nonce(app: &AppView) -> u64 {
@@ -1648,7 +1547,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          Some(crate::views::modal::ActiveModal::UsageInfo { state }) => state.fetch_nonce,
          _ => 0,
      }
-@@ -1646,7 +1415,7 @@ fn stale_context_info_results_do_not_update_replaced_session() {
+@@ -1858,7 +1657,7 @@ fn stale_context_info_results_do_not_update_replaced_session() {
              agent_id: id,
              session_id: "test-session".into(),
              info: Box::new(context_info_response()),
@@ -1657,7 +1556,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          }),
          &mut app,
      );
-@@ -1655,7 +1424,7 @@ fn stale_context_info_results_do_not_update_replaced_session() {
+@@ -1867,7 +1666,7 @@ fn stale_context_info_results_do_not_update_replaced_session() {
              agent_id: id,
              session_id: "test-session".into(),
              error: "request failed".to_string(),
@@ -1666,7 +1565,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          }),
          &mut app,
      );
-@@ -1689,12 +1458,7 @@ fn session_usage_keeps_scroll_when_page_flip_off() {
+@@ -1901,12 +1700,7 @@ fn session_usage_keeps_scroll_when_page_flip_off() {
      app.usage_visible = false;
      seed_scrolled_up(&mut app);
      complete_session_usage(&mut app);
@@ -1680,7 +1579,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      crate::appearance::cache::set_page_flip_on_send(prev);
  }
  
-@@ -1726,6 +1490,8 @@ fn show_usage_with_redirect_url_fetches_session_only() {
+@@ -1938,6 +1732,8 @@ fn show_usage_with_redirect_url_fetches_session_only() {
      assert_eq!(agent_scrollback_len(&app), before);
  }
  
@@ -1689,7 +1588,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn minimal_update_notice_commits_a_system_block() {
      let mut app = test_app_with_agent();
-@@ -1734,7 +1500,7 @@ fn minimal_update_notice_commits_a_system_block() {
+@@ -1946,7 +1742,7 @@ fn minimal_update_notice_commits_a_system_block() {
      assert_eq!(agent_scrollback_len(&app), before + 1);
      let text = last_system_text(&app, AgentId(0));
      assert!(text.contains("Update available: v9.9.9"), "got: {text:?}");
@@ -1698,7 +1597,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  }
  
  #[test]
-@@ -1744,8 +1510,10 @@ fn minimal_update_notice_no_active_agent_is_noop() {
+@@ -1956,8 +1752,10 @@ fn minimal_update_notice_no_active_agent_is_noop() {
      commit_minimal_update_notice(&mut app, "9.9.9");
  }
  
@@ -1711,7 +1610,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
  #[test]
  fn open_tutorial_toggles_overlay_without_effects() {
      let mut app = test_app();
-@@ -1758,12 +1526,10 @@ fn open_tutorial_toggles_overlay_without_effects() {
+@@ -1970,12 +1768,10 @@ fn open_tutorial_toggles_overlay_without_effects() {
      assert!(effects.is_empty(), "close emits nothing, got: {effects:?}");
  }
  
@@ -1727,7 +1626,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          Some(crate::views::modal::ActiveModal::UsageInfo { state }) => state,
          _ => panic!("expected the usage modal to be open"),
      }
-@@ -1857,10 +1623,7 @@ fn usage_results_populate_open_modal_not_scrollback() {
+@@ -2069,10 +1865,7 @@ fn usage_results_populate_open_modal_not_scrollback() {
          .as_ref()
          .expect("session fields populated");
      assert_eq!(fields.len(), 1);
@@ -1739,7 +1638,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
      assert!(state.context.is_some());
  }
  
-@@ -1874,7 +1637,7 @@ fn usage_results_without_open_modal_are_dropped_in_full_mode() {
+@@ -2086,7 +1879,7 @@ fn usage_results_without_open_modal_are_dropped_in_full_mode() {
              agent_id: AgentId(0),
              session_id: "test-session".into(),
              error: "boom".to_string(),
@@ -1748,7 +1647,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          }),
          &mut app,
      );
-@@ -1883,7 +1646,7 @@ fn usage_results_without_open_modal_are_dropped_in_full_mode() {
+@@ -2095,7 +1888,7 @@ fn usage_results_without_open_modal_are_dropped_in_full_mode() {
              agent_id: AgentId(0),
              session_id: "test-session".into(),
              error: "boom".to_string(),
@@ -1757,7 +1656,7 @@ index 2d8e1168af969579b3015559a2b7bc91827ace18..52cbfe72b9b3510f2359e51f1c623515
          }),
          &mut app,
      );
-@@ -1899,7 +1662,7 @@ fn reply_from_previous_modal_open_is_dropped() {
+@@ -2111,7 +1904,7 @@ fn reply_from_previous_modal_open_is_dropped() {
      app.agents.get_mut(&AgentId(0)).unwrap().active_modal = None;
      dispatch(Action::ShowUsage, &mut app);
      assert_ne!(current_usage_nonce(&app), old_nonce);
@@ -1835,7 +1734,7 @@ index ad15d0fe2ed7bdf904b2f1259829ee13d6f891a8..1a04da4d622cab330e4b1b3534dc7419
      }
  }
 diff --git a/crates/codegen/xai-grok-pager/src/lib.rs b/crates/codegen/xai-grok-pager/src/lib.rs
-index 714678bdbfe9946fa83161dc9a965c462f6043f2..b542e688cc89d4608d9367383b2e2e5c8e8db965 100644
+index ae1c529914be147f3baa751f7cc15d230a407b94..be1be7c0b83d913dcef93868046b8fbb7ddd3ffa 100644
 --- a/crates/codegen/xai-grok-pager/src/lib.rs
 +++ b/crates/codegen/xai-grok-pager/src/lib.rs
 @@ -5,7 +5,7 @@
@@ -1848,10 +1747,10 @@ index 714678bdbfe9946fa83161dc9a965c462f6043f2..b542e688cc89d4608d9367383b2e2e5c
  //! A clean-room implementation built on the v3 pager rendering engine.
  #![deny(clippy::indexing_slicing)]
 diff --git a/crates/codegen/xai-grok-pager/src/views/settings_modal/tests.rs b/crates/codegen/xai-grok-pager/src/views/settings_modal/tests.rs
-index 788104bb88eefe2f523eb8a3df3ad484ec6e48c6..892ac127ee4388fc291f4c169be727d6cd3721a7 100644
+index 4288c3535a38f97c75c5e90ae7018c2b2cdeca0b..47afd7fea28e2ff0974cca8e4a9e7060b3b94279 100644
 --- a/crates/codegen/xai-grok-pager/src/views/settings_modal/tests.rs
 +++ b/crates/codegen/xai-grok-pager/src/views/settings_modal/tests.rs
-@@ -7472,6 +7472,7 @@ fn locked_coding_data_sharing_row_does_not_open_picker() {
+@@ -7474,6 +7474,7 @@ fn locked_coding_data_sharing_row_does_not_open_picker() {
      for lock in [
          CodingDataSharingLock::Zdr,
          CodingDataSharingLock::TeamManaged,
@@ -1859,7 +1758,7 @@ index 788104bb88eefe2f523eb8a3df3ad484ec6e48c6..892ac127ee4388fc291f4c169be727d6
      ] {
          let mut s = make_locked_state(lock);
          s.selected = coding_data_sharing_row_idx(&s);
-@@ -7506,6 +7507,7 @@ fn locked_coding_data_sharing_row_refuses_reset() {
+@@ -7508,6 +7509,7 @@ fn locked_coding_data_sharing_row_refuses_reset() {
      for lock in [
          CodingDataSharingLock::Zdr,
          CodingDataSharingLock::TeamManaged,
@@ -1868,16 +1767,17 @@ index 788104bb88eefe2f523eb8a3df3ad484ec6e48c6..892ac127ee4388fc291f4c169be727d6
          let mut s = make_locked_state(lock);
          s.selected = coding_data_sharing_row_idx(&s);
 
-base-commit: 4247f661689354b831191f11eeeac8424993fe3d
-prerequisite-patch-id: be79529fe47a8dbb5f7f7174e04a23cfeddc63f7
-prerequisite-patch-id: 1dfbf374d3a68129d96bb06c1026e41ab50363c4
-prerequisite-patch-id: d36844c4188ff12d6b8c1bb65cc44ab9c2a05f30
+base-commit: 2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8
+prerequisite-patch-id: aa4d720df5c2bbe1654d26b3f3cb368a27da0713
+prerequisite-patch-id: dfedd1729232ff319279d5b940b28110240958d2
+prerequisite-patch-id: 9522c078c94772e70eaf8f727f9c0c25e4474983
 prerequisite-patch-id: 8dec628511f56817ca256664dc0e4d43271c68fd
-prerequisite-patch-id: 68d52b2e9a6d5e48cea276eef3c218f72e9f6e9e
-prerequisite-patch-id: c949df5e3d5ff223baa095f9c830d7548226c6e8
+prerequisite-patch-id: e5daa65d5fb1e41f25f4c867b1feb94ac259c746
+prerequisite-patch-id: 467149b61fcd1aba9a9aa10efd491050c8a8f016
 prerequisite-patch-id: 64f0ec9605ebcdac1565a84ebd7259eea8836736
-prerequisite-patch-id: dd9b541d2aae4b7accaeebbd529bb87e4a50bf2c
+prerequisite-patch-id: 5603550e953b867b94f80184918e378c62f17b9d
+prerequisite-patch-id: e2426b31c54595a9c110a53bc49bdff07a8b0ed0
 prerequisite-patch-id: a7e187a5b844c651a576f0404b4b832536ec93db
 -- 
-2.43.0
+2.56.1
 
