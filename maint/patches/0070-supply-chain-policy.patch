@@ -7,16 +7,16 @@ Gork-Patch-Id: supply-chain-policy
 Gork-Invariant: cargo-audit-policy
 Gork-Risk: critical
 ---
- .cargo/audit.toml | 31 +++++++++++++++++++++++++++++++
- 1 file changed, 31 insertions(+)
+ .cargo/audit.toml | 57 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 57 insertions(+)
  create mode 100644 .cargo/audit.toml
 
 diff --git a/.cargo/audit.toml b/.cargo/audit.toml
 new file mode 100644
-index 0000000000000000000000000000000000000000..66bfd5ef4a7150978405ef619df18ef03537f93b
+index 0000000000000000000000000000000000000000..f30f099ef2bb57bdae0c735c2da8582eddcb751c
 --- /dev/null
 +++ b/.cargo/audit.toml
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,57 @@
 +# cargo-audit configuration for Gork Build.
 +#
 +# CI treats audit as a **hard gate**: any vulnerability *not* listed here fails
@@ -47,6 +47,32 @@ index 0000000000000000000000000000000000000000..66bfd5ef4a7150978405ef619df18ef0
 +    #   Cargo.lock is refreshed accordingly. Track: follow-up dep-bump PR.
 +    "RUSTSEC-2026-0194",
 +    "RUSTSEC-2026-0195",
++
++    # --- RUSTSEC-2026-0387 (crypto-bigint timing variability) ---
++    # Package: crypto-bigint 0.5.5
++    # Dependency chain: crypto-bigint 0.5 ← elliptic-curve 0.13 ← ecdsa/p256 ←
++    #   jsonwebtoken 10 ← gcloud-auth/gcloud-storage.
++    # Why ignore: fix requires crypto-bigint >=0.7, a breaking migration of the
++    #   RustCrypto elliptic-curve/jsonwebtoken stack rather than a lockfile bump.
++    # Remove when: upstream moves that authentication stack to crypto-bigint 0.7.
++    "RUSTSEC-2026-0387",
++
++    # --- RUSTSEC-2026-0620 (curve25519-dalek AVX-512 backend) ---
++    # Package: curve25519-dalek 4.1.3
++    # Dependency chain: curve25519-dalek 4 ← ed25519-dalek 2.2 ← jsonwebtoken 10.
++    # Why ignore: fix requires curve25519-dalek >=5.1, a breaking migration of
++    #   ed25519-dalek/jsonwebtoken rather than a compatible lockfile bump.
++    # Remove when: upstream moves the jsonwebtoken stack to curve25519-dalek 5.
++    "RUSTSEC-2026-0620",
++
++    # --- RUSTSEC-2026-0459 (bundled SQLite CVE) ---
++    # Package: libsqlite3-sys 0.35.0
++    # Dependency chain: libsqlite3-sys 0.35 ← rusqlite 0.37, pinned directly in
++    #   several upstream crates with the bundled feature.
++    # Why ignore: fix requires rusqlite/libsqlite3-sys 0.39+, a coordinated
++    #   upstream API/dependency migration across those pins.
++    # Remove when: upstream moves rusqlite pins to a release using libsqlite3-sys >=0.39.
++    "RUSTSEC-2026-0459",
 +]
 
 base-commit: 2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8

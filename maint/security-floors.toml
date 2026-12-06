@@ -44,3 +44,57 @@ advisory = "RUSTSEC-2026-0346, RUSTSEC-2026-0347, RUSTSEC-2026-0348, RUSTSEC-202
 package = "office_oxide"
 precise = "0.1.15"
 advisory = "RUSTSEC-2026-0367, RUSTSEC-2026-0368, RUSTSEC-2026-0369"
+
+[[floor]]
+package = "libz-sys"
+precise = "1.1.31"
+advisory = "RUSTSEC-2026-0418"
+
+[[floor]]
+package = "pulldown-cmark"
+precise = "0.13.6"
+advisory = "RUSTSEC-2026-0414, RUSTSEC-2026-0433"
+
+[[floor]]
+package = "quinn-proto"
+precise = "0.11.19"
+advisory = "RUSTSEC-2026-0523, RUSTSEC-2026-0524"
+
+[[floor]]
+package = "quinn-udp"
+precise = "0.5.16"
+advisory = "RUSTSEC-2026-0538"
+
+[[floor]]
+package = "rmcp"
+precise = "3.9.0"
+advisory = "RUSTSEC-2026-0457, RUSTSEC-2026-0461, RUSTSEC-2026-0462"
+
+[[floor]]
+package = "url"
+precise = "2.5.9"
+advisory = "RUSTSEC-2026-0592"
+
+[[floor]]
+package = "webpki-root-certs"
+precise = "1.0.10"
+advisory = "RUSTSEC-2026-0383"
+
+[[floor]]
+package = "webpki-roots"
+series = "1.0"
+precise = "1.0.10"
+advisory = "RUSTSEC-2026-0381"
+
+[[floor]]
+package = "zstd"
+series = "0.13"
+precise = "0.13.4"
+advisory = "RUSTSEC-2026-0391"
+
+[[floor]]
+package = "zstd"
+series = "0.14"
+precise = "0.14.3"
+advisory = "RUSTSEC-2026-0391"
+
