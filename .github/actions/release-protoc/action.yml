@@ -1,0 +1,32 @@
+name: Install pinned release protoc
+description: Install the upstream-compatible protoc 29.3 for the current runner
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        VER=29.3
+        case "${{ runner.os }}-${{ runner.arch }}" in
+          Linux-X64)      SUFFIX="linux-x86_64" ;;
+          Linux-ARM64)    SUFFIX="linux-aarch_64" ;;
+          macOS-ARM64)    SUFFIX="osx-aarch_64" ;;
+          macOS-X64)      SUFFIX="osx-x86_64" ;;
+          Windows-X64)    SUFFIX="win64" ;;
+          Windows-ARM64)  SUFFIX="win64" ;;  # x64 protoc runs under ARM emulation
+          *) echo "unsupported runner ${{ runner.os }}-${{ runner.arch }}" >&2; exit 1 ;;
+        esac
+        DEST="${RUNNER_TEMP}/protoc"
+        mkdir -p "$DEST"
+        curl -fsSL --retry 5 -o "${RUNNER_TEMP}/protoc.zip" \
+          "https://github.com/protocolbuffers/protobuf/releases/download/v${VER}/protoc-${VER}-${SUFFIX}.zip"
+        if [[ "${{ runner.os }}" == "Windows" ]]; then
+          python3 -m zipfile -e "${RUNNER_TEMP}/protoc.zip" "$DEST"
+        else
+          unzip -q -o "${RUNNER_TEMP}/protoc.zip" -d "$DEST"
+        fi
+        BIN="${DEST}/bin/protoc"
+        if [[ "${{ runner.os }}" == "Windows" ]]; then BIN="${BIN}.exe"; fi
+        "$BIN" --version
+        echo "PROTOC=${BIN}" >> "$GITHUB_ENV"
+        echo "${DEST}/bin" >> "$GITHUB_PATH"

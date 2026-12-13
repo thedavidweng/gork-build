@@ -14,6 +14,10 @@
 name: Release
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/actions/release-protoc/**
   schedule:
     - cron: "23 21 * * *"
   workflow_dispatch:
@@ -31,8 +35,24 @@ env:
   RUST_TOOLCHAIN: "1.94.0"
 
 jobs:
+  windows-toolchain-smoke:
+    name: Protoc smoke (${{ matrix.runner }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/release-protoc
+
   plan:
     name: Plan release
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -150,30 +170,7 @@ jobs:
       # Pinned protoc matching upstream's dotslash wrapper (bin/protoc → v29.3).
       # Discovery in xai-proto-build honors $PROTOC first, so set it explicitly
       # instead of relying on package managers (choco's protoc broke win32).
-      - name: Install protoc 29.3 (pinned, all platforms)
-        shell: bash
-        run: |
-          set -euo pipefail
-          VER=29.3
-          case "${{ runner.os }}-${{ runner.arch }}" in
-            Linux-X64)      SUFFIX="linux-x86_64" ;;
-            Linux-ARM64)    SUFFIX="linux-aarch_64" ;;
-            macOS-ARM64)    SUFFIX="osx-aarch_64" ;;
-            macOS-X64)      SUFFIX="osx-x86_64" ;;
-            Windows-X64)    SUFFIX="win64" ;;
-            Windows-ARM64)  SUFFIX="win64" ;;  # x64 protoc runs under ARM emulation
-            *) echo "unsupported runner ${{ runner.os }}-${{ runner.arch }}" >&2; exit 1 ;;
-          esac
-          DEST="${RUNNER_TEMP}/protoc"
-          mkdir -p "$DEST"
-          curl -fsSL --retry 5 -o "${RUNNER_TEMP}/protoc.zip" \
-            "https://github.com/protocolbuffers/protobuf/releases/download/v${VER}/protoc-${VER}-${SUFFIX}.zip"
-          unzip -q -o "${RUNNER_TEMP}/protoc.zip" -d "$DEST"
-          BIN="${DEST}/bin/protoc"
-          if [[ "${{ runner.os }}" == "Windows" ]]; then BIN="${BIN}.exe"; fi
-          "$BIN" --version
-          echo "PROTOC=${BIN}" >> "$GITHUB_ENV"
-          echo "${DEST}/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/release-protoc
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c
@@ -185,6 +182,7 @@ jobs:
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
         with:
           shared-key: release-${{ matrix.platform }}
+          workspaces: ".work/src -> target"
           cache-targets: "true"
 
       - name: Build gork (release)
