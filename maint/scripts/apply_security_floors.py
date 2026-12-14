@@ -77,7 +77,9 @@ def main() -> int:
             continue
         print(f"security-floors: {name} {current} -> {precise} ({advisory})")
         proc = subprocess.run(
-            ["cargo", "update", "-p", f"{name}@{current}", "--precise", precise],
+            # Prefer transitives supported by the pinned Rust toolchain.
+            ["cargo", "update", "--config", 'resolver.incompatible-rust-versions="fallback"',
+             "-p", f"{name}@{current}", "--precise", precise],
             cwd=tree,
         )
         if proc.returncode != 0:

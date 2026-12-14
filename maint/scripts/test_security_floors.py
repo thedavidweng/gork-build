@@ -40,8 +40,9 @@ class SecurityFloorTest(unittest.TestCase):
 
     def test_update_only_selected_series(self):
         self.assertEqual(self.run_floor(["0.8.5", "0.10.0"], "0.10"),
-                         (0, [["cargo", "update", "-p", "rand@0.10.0",
-                               "--precise", "0.10.1"]]))
+                         (0, [["cargo", "update", "--config",
+                               'resolver.incompatible-rust-versions="fallback"',
+                               "-p", "rand@0.10.0", "--precise", "0.10.1"]]))
 
     def test_caught_up_and_absent_series_are_noops(self):
         for versions in (["0.8.5", "0.10.2"], ["0.8.5"]):
