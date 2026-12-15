@@ -97,3 +97,20 @@ package = "zstd"
 series = "0.14"
 precise = "0.14.3"
 advisory = "RUSTSEC-2026-0391"
+
+# Both parents must move together: older AWS releases constrain
+# aws-smithy-json to 0.61. These releases require the fixed 0.62.7.
+[[floor]]
+package = "aws-sdk-s3"
+precise = "1.135.0"
+advisory = "RUSTSEC-2026-0661"
+
+[[floor]]
+package = "aws-config"
+precise = "1.8.18"
+advisory = "RUSTSEC-2026-0661"
+
+[[floor]]
+package = "serde_json"
+precise = "1.0.157"
+advisory = "RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659"
