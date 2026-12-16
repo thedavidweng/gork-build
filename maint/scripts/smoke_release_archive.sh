@@ -189,11 +189,11 @@ VERSION_OUT="$("$BIN" --version 2>&1)" || {
   exit 1
 }
 echo "$VERSION_OUT"
-if ! echo "$VERSION_OUT" | grep -qiE 'gork'; then
+if ! grep -qiE 'gork' <<< "$VERSION_OUT"; then
   echo "FAIL: --version must mention gork/Gork" >&2
   exit 1
 fi
-if [[ -n "$EXPECT_VERSION" ]] && ! echo "$VERSION_OUT" | grep -Fq "$EXPECT_VERSION"; then
+if [[ -n "$EXPECT_VERSION" ]] && ! grep -Fq -- "$EXPECT_VERSION" <<< "$VERSION_OUT"; then
   echo "FAIL: --version must contain '${EXPECT_VERSION}'" >&2
   exit 1
 fi
@@ -204,12 +204,12 @@ HELP_OUT="$("$BIN" --help 2>&1)" || {
   echo "$HELP_OUT" >&2
   exit 1
 }
-echo "$HELP_OUT" | head -20
-if ! echo "$HELP_OUT" | grep -q 'Gork Build TUI'; then
+head -n 20 <<< "$HELP_OUT"
+if ! grep -q 'Gork Build TUI' <<< "$HELP_OUT"; then
   echo "FAIL: --help must contain 'Gork Build TUI'" >&2
   exit 1
 fi
-if ! echo "$HELP_OUT" | grep -q 'Usage: gork'; then
+if ! grep -q 'Usage: gork' <<< "$HELP_OUT"; then
   echo "FAIL: --help must contain 'Usage: gork'" >&2
   exit 1
 fi
@@ -217,15 +217,15 @@ fi
 echo "==> $GOT_NAME update (must refuse vendor install)"
 UPDATE_EC=0
 UPDATE_OUT="$("$BIN" update 2>&1)" || UPDATE_EC=$?
-echo "$UPDATE_OUT" | head -40
+head -n 40 <<< "$UPDATE_OUT"
 # A crash or network error is not a privacy refusal. Require the hard-off text.
-if ! echo "$UPDATE_OUT" | grep -qiE 'never installs from vendor|rebuild from source|Auto-update is not available|privacy build never'; then
+if ! grep -qiE 'never installs from vendor|rebuild from source|Auto-update is not available|privacy build never' <<< "$UPDATE_OUT"; then
   echo "FAIL: gork update did not print a vendor/privacy refusal (exit ${UPDATE_EC})" >&2
   echo "$UPDATE_OUT" >&2
   exit 1
 fi
 echo "update refused vendor install (ok, exit ${UPDATE_EC})"
-if echo "$UPDATE_OUT" | grep -qE 'curl -fsSL https://x\.ai/cli|irm https://x\.ai/cli'; then
+if grep -qE 'curl -fsSL https://x\.ai/cli|irm https://x\.ai/cli' <<< "$UPDATE_OUT"; then
   echo "FAIL: update output recommends a vendor installer" >&2
   exit 1
 fi
